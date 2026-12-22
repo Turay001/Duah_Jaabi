@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -20,6 +20,17 @@ export const Route = createFileRoute("/_authenticated/admin")({
   errorComponent: PageError,
   notFoundComponent: PageNotFound,
 });
+
+function AdminWalkInLink() {
+  if (!features.walkInEnrollment) return null;
+  return (
+    <p>
+      <Link to="/admin/walk-in" className="subtle-button">
+        {t("Walk-in paper-form enrollment")}
+      </Link>
+    </p>
+  );
+}
 
 type Growth = {
   registered: number;
@@ -192,6 +203,7 @@ function Admin() {
     <main className="page-main">
       <span className="eyebrow">{t("ADMINISTRATION")}</span>
       <h1>{t("Membership overview")}</h1>
+      <AdminWalkInLink />
       {notice && (
         <div className="notice" role="status">
           {t(notice)}

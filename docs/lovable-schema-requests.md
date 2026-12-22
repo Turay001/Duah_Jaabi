@@ -5,16 +5,16 @@ These changes belong in Lovable's database editor / migrations — do not edit
 `src/lib/feature-flags.ts` so the UI stays off until the corresponding database
 object exists.
 
-| # | Request | UI flag | Status |
-| - | ------- | ------- | ------ |
-| 1 | Relax `validate_profile` photo requirement (decision pending) | — | Owner question |
-| 2 | Chapter-scope and lock down `admin_growth` | — | Backend-only |
-| 3 | Append-only `consent_records` | — | Backend-only |
-| 4 | `suspended` status + suspend/reinstate action | `VITE_FEATURE_SUSPENDED` | Off |
-| 5 | `last_card_opened_at` + `touch_card_open` RPC | — | Backend-only |
-| 6 | Role-management RPCs | `VITE_FEATURE_ROLE_MANAGEMENT` | Off |
-| 7 | Deletion-processing RPC + deletion audit | `VITE_FEATURE_DELETION_PROCESSING` | Off |
-| 8 | Walk-in paper-form enrollment RPC | `VITE_FEATURE_WALK_IN` | Off |
+| #   | Request                                                       | UI flag                            | Status         |
+| --- | ------------------------------------------------------------- | ---------------------------------- | -------------- |
+| 1   | Relax `validate_profile` photo requirement (decision pending) | —                                  | Owner question |
+| 2   | Chapter-scope and lock down `admin_growth`                    | —                                  | Backend-only   |
+| 3   | Append-only `consent_records`                                 | —                                  | Backend-only   |
+| 4   | `suspended` status + suspend/reinstate action                 | `VITE_FEATURE_SUSPENDED`           | Off            |
+| 5   | `last_card_opened_at` + `touch_card_open` RPC                 | —                                  | Backend-only   |
+| 6   | Role-management RPCs                                          | `VITE_FEATURE_ROLE_MANAGEMENT`     | Off            |
+| 7   | Deletion-processing RPC + deletion audit                      | `VITE_FEATURE_DELETION_PROCESSING` | Off            |
+| 8   | Walk-in paper-form enrollment RPC                             | `VITE_FEATURE_WALK_IN`             | Off            |
 
 ## 1. `validate_profile` photo requirement (needs owner decision)
 
@@ -40,11 +40,12 @@ administrator can never infer another chapter's totals, even if RLS changes.
 trigger. Request a `BEFORE UPDATE OR DELETE` trigger raising an exception,
 matching `audit_logs`, plus `REVOKE UPDATE, DELETE` for all non-service roles.
 
-## 4. `suspended` status and suspend/reinstate
+## 4. `suspended` status and `set_member_status`
 
-Add `'SUSPENDED'` to the `profiles.status` CHECK constraint, extend
-`admin_member_action` with `suspend` and `reinstate` actions (chapter-scoped
-`can_admin` + AAL2, reason required, audit logged), and make
+Add `'SUSPENDED'` to the `profiles.status` CHECK constraint and add
+`set_member_status(mid uuid, status text, reason text)` accepting `APPROVED`,
+`REJECTED` and `SUSPENDED` (chapter-scoped `can_admin` + AAL2, reason required,
+audit logged). Keep `admin_member_action` for `reject` and `revoke`. Make
 `verify_membership` return `'SUSPENDED'` when the profile is suspended while
 the card is not revoked. UI is gated by `VITE_FEATURE_SUSPENDED=true`.
 
@@ -55,10 +56,9 @@ Add `last_card_opened_at timestamptz` to `membership_cards`, a
 and update `admin_growth().active` to count cards opened in the last 60 days
 (the active-member growth metric). Keep `touch_member()` for general presence.
 
-## 6. Role-management RPCs
+## 6. Role-management RPC
 
-Request `grant_admin_role(target_id uuid, role app_role, chapter_id uuid)` and
-`revoke_admin_role(target_id uuid, role app_role, chapter_id uuid)` requiring
+Request `set_user_role(target_id uuid, role app_role, chapter_id uuid, grant boolean)` requiring
 `super_admin` + `aal2`, validating the chapter, preventing removal of the last
 super admin, and writing to `audit_logs`. UI is gated by
 `VITE_FEATURE_ROLE_MANAGEMENT=true`.
@@ -66,15 +66,19 @@ super admin, and writing to `audit_logs`. UI is gated by
 ## 7. Deletion-processing RPC and audit
 
 `deletion_requests` is currently self-insert only with no processor. Request
-`process_deletion_request(request_id uuid, confirm text)` requiring
+`process_deletion_request(member_id uuid)` requiring
 `super_admin` + `aal2`, deleting the member's photo objects, profile and
 auth user, and appending an append-only audit entry before deletion. UI is
 gated by `VITE_FEATURE_DELETION_PROCESSING=true`.
 
 ## 8. Walk-in / paper-form enrollment
 
-`profiles` already has `paper_form_no` and `registered_by`, but no RPC creates
-these records. Request `walk_in_enrollment(payload jsonb)` requiring
-chapter-scoped `can_admin` + `aal2`, with the paper form number, optional
-photo, consent/declaration record, and audit log. UI is gated by
-`VITE_FEATURE_WALK_IN=true` (see `/admin/walk-in`).
+`profiles` already has `paper_form_no`, `paper_photo_path` and `registered_by`,
+but no RPC submits a paper form. Request
+`register_walk_in(member_id uuid, payload jsonb)` requiring chapter-scoped
+`can_admin` + `aal2`. It updates an existing member profile (created when the
+association sets up the member or the member signs in), validates the required
+details, records the paper form number, optional paper photograph, paper
+consent/declaration record and audit log, and sets status to `PENDING` for the
+normal approval queue. UI is gated by `VITE_FEATURE_WALK_IN=true` (see
+`/admin/walk-in`).

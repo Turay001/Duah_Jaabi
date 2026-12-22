@@ -23,11 +23,12 @@ export function AdminRoleManagement({ chapters }: { chapters: { id: string; name
   const [message, setMessage] = useState("");
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (fn: "grant_admin_role" | "revoke_admin_role") =>
-      callRpc(fn, {
+    mutationFn: (grant: boolean) =>
+      callRpc("set_user_role", {
         target_id: userId.trim(),
         role,
         chapter_id: role === "super_admin" || role === "member" ? null : chapterId || null,
+        grant,
       }),
     onSuccess: (res) => {
       setMessage(res.error ? res.error.message : t("Saved."));
@@ -77,14 +78,14 @@ export function AdminRoleManagement({ chapters }: { chapters: { id: string; name
         <button
           className="button"
           disabled={mutation.isPending || !userId.trim()}
-          onClick={() => mutation.mutate("grant_admin_role")}
+          onClick={() => mutation.mutate(true)}
         >
           {t("Grant role")}
         </button>
         <button
           className="subtle-button"
           disabled={mutation.isPending || !userId.trim()}
-          onClick={() => mutation.mutate("revoke_admin_role")}
+          onClick={() => mutation.mutate(false)}
         >
           {t("Revoke role")}
         </button>
@@ -109,8 +110,7 @@ export function AdminDeletionProcessing() {
     },
   });
   const mutation = useMutation({
-    mutationFn: (id: string) =>
-      callRpc("process_deletion_request", { request_id: id, confirm: "DELETE" }),
+    mutationFn: (memberId: string) => callRpc("process_deletion_request", { member_id: memberId }),
     onSuccess: (res) => {
       setMessage(res.error ? res.error.message : t("Saved."));
       void queryClient.invalidateQueries({ queryKey: ["deletion-requests"] });
@@ -135,7 +135,8 @@ export function AdminDeletionProcessing() {
               className="subtle-button"
               disabled={mutation.isPending}
               onClick={() => {
-                if (confirm(t("Permanently delete this member's data?"))) mutation.mutate(r.id);
+                if (confirm(t("Permanently delete this member's data?")))
+                  mutation.mutate(r.member_id);
               }}
             >
               {t("Process deletion")}
