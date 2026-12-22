@@ -1,0 +1,4 @@
+export const association = { name: 'Duah Jaabi', legalName: '', tagline: 'Unity • Culture • Progress', target: 1000, consentVersion: '2026-12-v1' };
+export const declaration = 'I declare that the information above is true and correct. I agree to abide by the constitution, rules and regulations of Duah Jaabi, to promote unity, culture and progress, and to pay my dues as required.';
+export function pageHead(title: string, description: string) { return { meta: [{title: `${title} | Duah Jaabi`}, {name:'description', content:description}, {property:'og:title',content:`${title} | Duah Jaabi`}, {property:'og:description',content:description}, {property:'og:type',content:'website'}, {name:'twitter:card',content:'summary_large_image'}] }; }
+export const districts = ['Bombali','Falaba','Koinadugu','Tonkolili','Kambia','Karene','Port Loko','Bo','Bonthe','Moyamba','Pujehun','Kailahun','Kenema','Kono','Western Area Rural','Western Area Urban'];
