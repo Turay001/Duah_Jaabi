@@ -223,7 +223,13 @@ function Dashboard() {
                     <strong>{profile.chapters?.name}</strong>
                   </div>
                   {qr && (
-                    <img src={qr} alt="QR code to verify this membership" width="75" height="75" />
+                    <img
+                      src={qr}
+                      alt="QR code to verify this membership"
+                      data-verify-url={`${location.origin}/verify/${encodeURIComponent(token ?? "")}`}
+                      width="75"
+                      height="75"
+                    />
                   )}
                 </div>
               </article>
