@@ -8,6 +8,8 @@ import { adminOptions } from "@/lib/member.queries";
 import { approveMember, adminAction, recordFee, updateChapter } from "@/lib/member-api.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { PageError, PageNotFound } from "@/components/route-feedback";
+import { features } from "@/lib/feature-flags";
+import { AdminDeletionProcessing, AdminRoleManagement } from "@/components/admin-features";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -334,6 +336,31 @@ function Admin() {
                     {t("Revoke card")}
                   </button>
                 )}
+                {features.suspendedStatus &&
+                  (m.status === "APPROVED" || m.status === "SUSPENDED") && (
+                    <button
+                      className="subtle-button"
+                      disabled={run.isPending}
+                      onClick={() => {
+                        const suspending = m.status === "APPROVED";
+                        const r = reason(
+                          suspending ? "Reason for suspending:" : "Reason for reinstating:",
+                        );
+                        if (r.length >= 3)
+                          run.mutate(() =>
+                            act({
+                              data: {
+                                memberId: m.id,
+                                action: suspending ? "suspend" : "reinstate",
+                                reason: r,
+                              },
+                            }),
+                          );
+                      }}
+                    >
+                      {t(m.status === "APPROVED" ? "Suspend member" : "Reinstate member")}
+                    </button>
+                  )}
               </div>
             </div>
           );
@@ -357,6 +384,8 @@ function Admin() {
       </section>
 
       <div className="dashboard-grid">
+        <AdminRoleManagement chapters={data.chapters} />
+        <AdminDeletionProcessing />
         <section className="panel">
           <h2>{t("Chapters")}</h2>
           {data.chapters.map((c) => (
