@@ -201,6 +201,17 @@ def main():
             sw = page.evaluate("() => document.documentElement.scrollWidth")
             check(sw <= 360, f"{route} has no horizontal overflow at 360px")
 
+        print("7. Language switcher")
+        page.goto(app + "/", wait_until="networkidle")
+        picker = page.get_by_label("Language")
+        check(picker.is_visible(), "language picker visible at 360px")
+        picker.select_option("fr")
+        page.get_by_text("Ancrés dans la culture. Ensemble pour grandir.").wait_for(timeout=10000)
+        check(page.evaluate("() => document.documentElement.lang") == "fr", "French dictionary loads and updates lang")
+        picker.select_option("en")
+        page.get_by_text("Rooted in culture. Growing together.").wait_for(timeout=10000)
+        check(page.evaluate("() => document.documentElement.lang") == "en", "English restored")
+
         browser.close()
 
     if errors:

@@ -2,13 +2,15 @@ import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, ChevronDown, Leaf, Menu, X, Wifi } from "lucide-react";
 import logo from "@/assets/duah-jaabi-logo.webp.asset.json";
-import { t } from "@/lib/i18n";
+import { LOCALES, t, type Locale } from "@/lib/i18n";
+import { useLocale } from "@/components/locale-provider";
 import { registerOffline, clearMemberCache } from "@/lib/offline";
 import { useMemberSession } from "./member-session";
 import { useQueryClient } from "@tanstack/react-query";
 import { notifyAuthChange } from "@/lib/auth-presence";
 export function SiteHeader() {
   const { signedIn } = useMemberSession();
+  const { locale, selectLocale } = useLocale();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   async function signOut() {
@@ -38,7 +40,19 @@ export function SiteHeader() {
         <span className="topline-right">
           <span className="tiny-dot" />
           {t("Sierra Leone")}
-          <span className="top-divider" /> {t("English")} <ChevronDown size={11} />
+          <span className="top-divider" />
+          <select
+            className="locale-select"
+            aria-label={t("Language")}
+            value={locale}
+            onChange={(e) => void selectLocale(e.target.value as Locale)}
+          >
+            {LOCALES.map(({ code, label }) => (
+              <option key={code} value={code}>
+                {label}
+              </option>
+            ))}
+          </select>
         </span>
       </div>
       <header className="site-header">

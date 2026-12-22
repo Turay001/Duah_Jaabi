@@ -11,6 +11,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { detectSignedIn, subscribeAuthPresence } from "@/lib/auth-presence";
 import { MemberSessionContext } from "@/components/member-session";
+import { LocaleProvider, useLocale } from "@/components/locale-provider";
 
 import appCss from "../styles.css?url";
 import { SiteHeader, SiteFooter } from "@/components/site-shell";
@@ -131,6 +132,20 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <LocaleProvider>
+        <LocalizedLayout />
+      </LocaleProvider>
+    </QueryClientProvider>
+  );
+}
+
+function LocalizedLayout() {
+  // Re-renders the shell and routes when the selected locale dictionary loads.
+  useLocale();
+  const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(false);
   const [ready, setReady] = useState(false);
@@ -149,13 +164,11 @@ function RootComponent() {
   }, [router, queryClient]);
 
   return (
-    <QueryClientProvider client={queryClient}>
+    <MemberSessionContext.Provider value={{ signedIn, ready }}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <MemberSessionContext.Provider value={{ signedIn, ready }}>
-        <SiteHeader />
-        <Outlet />
-        <SiteFooter />
-      </MemberSessionContext.Provider>
-    </QueryClientProvider>
+      <SiteHeader />
+      <Outlet />
+      <SiteFooter />
+    </MemberSessionContext.Provider>
   );
 }

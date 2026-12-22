@@ -23,6 +23,7 @@ const shellPrecache = ["**/*.{css,js,webp,webmanifest}"];
 const routeChunkIgnores = [
   "**/assets/{client,browser,phone-login,dashboard,admin,register,profile,verify._token,qrcode,sonner,about,privacy,terms,useMutation,files,route}-*.js",
   "**/assets/{admin,dashboard,profile,register,verify._token}-*.js",
+  "**/assets/{fr,kri,ff,placeholder}-*.js",
 ];
 
 export default defineConfig({
