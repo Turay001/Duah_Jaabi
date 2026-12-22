@@ -9,6 +9,12 @@ import { pageHead } from "@/lib/config";
 import { t } from "@/lib/i18n";
 import { dashboardOptions } from "@/lib/member.queries";
 import { exportMyData, requestDeletion } from "@/lib/member-api.functions";
+import {
+  clearOfflineCard,
+  readOfflineCard,
+  saveOfflineCard,
+  type OfflineCard,
+} from "@/lib/card-cache";
 import { downloadBlob } from "@/lib/files";
 import { PageError, PageNotFound } from "@/components/route-feedback";
 
@@ -87,8 +93,10 @@ function Dashboard() {
   const [qr, setQr] = useState("");
   const [message, setMessage] = useState("");
   const [online, setOnline] = useState(true);
+  const [snapshot, setSnapshot] = useState<OfflineCard | null>(null);
 
   useEffect(() => {
+    setSnapshot(readOfflineCard());
     setOnline(navigator.onLine);
     const on = () => setOnline(true),
       off = () => setOnline(false);
@@ -100,7 +108,27 @@ function Dashboard() {
     };
   }, []);
 
-  const token = data?.token ?? null;
+  useEffect(() => {
+    if (!data) return;
+    const { profile, card, photoUrl, token } = data;
+    if (profile.status === "APPROVED" && card && !card.revoked_at && token) {
+      saveOfflineCard({
+        name: profile.full_name,
+        chapter: profile.chapters?.name ?? "",
+        category: profile.category,
+        membershipId: card.membership_id,
+        photoUrl,
+        token,
+      });
+      setSnapshot(readOfflineCard());
+    } else {
+      clearOfflineCard();
+      setSnapshot(null);
+    }
+  }, [data]);
+
+  const offlineFallback = !online && !data ? snapshot : null;
+  const token = data?.token ?? offlineFallback?.token ?? null;
   useEffect(() => {
     if (!token) {
       setQr("");
@@ -141,13 +169,13 @@ function Dashboard() {
     onError: () => setMessage("Your request could not be saved. Please try again."),
   });
 
-  if (isLoading)
+  if (isLoading && (!offlineFallback || online))
     return (
       <main className="page-main" aria-label="Loading">
         <div className="skeleton" />
       </main>
     );
-  if (isError || !data)
+  if ((isError || !data) && !offlineFallback)
     return (
       <main className="auth-state">
         <h1>{t("Your membership could not be loaded")}</h1>
@@ -161,36 +189,38 @@ function Dashboard() {
       </main>
     );
 
-  const { profile, card, photoUrl } = data;
+  const profile = data?.profile;
+  const card = data?.card;
+  const photoUrl = data?.photoUrl ?? offlineFallback?.photoUrl ?? null;
   const revoked = !!card?.revoked_at;
-  const active = profile.status === "APPROVED" && !!card && !revoked;
-  const cardData: CardData | null =
-    active && card
-      ? {
-          name: profile.full_name,
-          chapter: profile.chapters?.name ?? "",
-          category: profile.category,
-          membershipId: card.membership_id,
-          photoUrl,
-          qr,
-        }
-      : null;
-  const statusLabel = revoked
-    ? "CARD REVOKED"
-    : profile.status === "APPROVED"
-      ? "ACTIVE"
-      : profile.status === "PENDING"
-        ? "PENDING REVIEW"
-        : profile.status === "REJECTED"
-          ? "CHANGES REQUESTED"
-          : "REGISTRATION NOT SUBMITTED";
+  const active = !!profile && profile.status === "APPROVED" && !!card && !revoked;
+  const display = profile
+    ? {
+        name: profile.full_name,
+        chapter: profile.chapters?.name ?? "",
+        category: profile.category,
+        membershipId: card?.membership_id ?? "",
+      }
+    : offlineFallback!;
+  const cardData: CardData | null = active || offlineFallback ? { ...display, photoUrl, qr } : null;
+  const statusLabel = offlineFallback
+    ? "SAVED CARD · VERIFY ONLINE"
+    : revoked
+      ? "CARD REVOKED"
+      : profile?.status === "APPROVED"
+        ? "ACTIVE"
+        : profile?.status === "PENDING"
+          ? "PENDING REVIEW"
+          : profile?.status === "REJECTED"
+            ? "CHANGES REQUESTED"
+            : "REGISTRATION NOT SUBMITTED";
 
   return (
     <main className="page-main">
       <span className="eyebrow">{t("MY MEMBERSHIP")}</span>
       <h1>
         {t("Welcome")}
-        {profile.full_name ? `, ${profile.full_name.split(" ")[0]}` : ""}
+        {display.name ? `, ${display.name.split(" ")[0]}` : ""}
       </h1>
       <p className="page-intro">
         {t("Your membership status and digital card are below.")}{" "}
@@ -198,7 +228,10 @@ function Dashboard() {
       </p>
       {!online && (
         <div className="notice" role="status">
-          <WifiOff size={14} /> {t("You are offline. Your saved card still works.")}
+          <WifiOff size={14} />{" "}
+          {t(
+            "You are offline. Show your saved card; a connection is needed to confirm it has not been revoked.",
+          )}
         </div>
       )}
       <div className="dashboard-grid">
@@ -212,23 +245,23 @@ function Dashboard() {
                 </div>
                 <div className="card-real-body">
                   {photoUrl ? (
-                    <img src={photoUrl} alt={`Photograph of ${profile.full_name}`} />
+                    <img src={photoUrl} alt={`Photograph of ${display.name}`} />
                   ) : (
                     <div className="photo-thumb" aria-hidden="true" />
                   )}
                   <div>
-                    <h3>{profile.full_name}</h3>
+                    <h3>{display.name}</h3>
                     <p>
-                      {t(profile.category)} {t("member")}
+                      {t(display.category)} {t("member")}
                     </p>
-                    <b>{card!.membership_id}</b>
+                    <b>{display.membershipId}</b>
                   </div>
                 </div>
                 <div className="card-real-bottom">
                   <div>
                     <span>{t("CHAPTER")}</span>
                     <br />
-                    <strong>{profile.chapters?.name}</strong>
+                    <strong>{display.chapter}</strong>
                   </div>
                   {qr && (
                     <img
@@ -246,7 +279,7 @@ function Dashboard() {
                   className="button"
                   onClick={() =>
                     void cardPng(cardData)
-                      .then((b) => downloadBlob(b, `duah-jaabi-card-${card!.membership_id}.png`))
+                      .then((b) => downloadBlob(b, `duah-jaabi-card-${display.membershipId}.png`))
                       .catch(() => setMessage("The card image could not be created."))
                   }
                 >
@@ -263,26 +296,26 @@ function Dashboard() {
                 {t(
                   revoked
                     ? "Your card has been revoked"
-                    : profile.status === "PENDING"
+                    : profile?.status === "PENDING"
                       ? "Your registration is being reviewed"
-                      : profile.status === "REJECTED"
+                      : profile?.status === "REJECTED"
                         ? "Your chapter asked for changes"
                         : "Finish your registration",
                 )}
               </h2>
-              {profile.status === "REJECTED" && profile.rejection_reason && (
+              {profile?.status === "REJECTED" && profile.rejection_reason && (
                 <div className="notice">{profile.rejection_reason}</div>
               )}
               <p>
                 {t(
                   revoked
                     ? "Please contact your district chapter for more information."
-                    : profile.status === "PENDING"
+                    : profile?.status === "PENDING"
                       ? "Your district chapter will review your details. Your card appears here once approved."
                       : "Complete the registration steps to receive your membership card.",
                 )}
               </p>
-              {(profile.status === "DRAFT" || profile.status === "REJECTED") && (
+              {(profile?.status === "DRAFT" || profile?.status === "REJECTED") && (
                 <Link to="/register" search={{ step: 2 }} className="button">
                   {t("Continue registration")}
                   <ArrowRight size={16} />
@@ -293,13 +326,13 @@ function Dashboard() {
         </section>
         <aside className="panel">
           <h2>{t("Your information")}</h2>
-          <p>{profile.phone}</p>
+          <p>{profile?.phone}</p>
           <p>
             {t(
               "Optional details such as family and next of kin are stored encrypted and are visible only to you and your chapter administrators.",
             )}
           </p>
-          {profile.status !== "DRAFT" && (
+          {profile?.status !== "DRAFT" && (
             <Link to="/profile" className="button">
               {t("Complete your profile")}
               <ArrowRight size={16} />

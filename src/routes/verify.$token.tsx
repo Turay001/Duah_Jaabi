@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { BadgeCheck, ShieldX } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { BadgeCheck, ShieldX, WifiOff } from "lucide-react";
 import { pageHead } from "@/lib/config";
 import { t } from "@/lib/i18n";
 import { verificationOptions } from "@/lib/member.queries";
-import { PageError, PageLoading } from "@/components/route-feedback";
+import { PageError } from "@/components/route-feedback";
 
 // Public page: shows only name, photo, chapter, category and status. Never cached or indexed.
 export const Route = createFileRoute("/verify/$token")({
@@ -13,15 +14,67 @@ export const Route = createFileRoute("/verify/$token")({
     meta: [{ name: "robots", content: "noindex" }],
   }),
   loader: ({ context, params }) =>
-    context.queryClient.ensureQueryData(verificationOptions(params.token)),
+    typeof navigator !== "undefined" && !navigator.onLine
+      ? undefined
+      : context.queryClient.ensureQueryData(verificationOptions(params.token)),
   component: Verify,
   errorComponent: PageError,
-  pendingComponent: PageLoading,
+  pendingComponent: () => (
+    <main className="auth-state">
+      <p>{t("Checking this card…")}</p>
+    </main>
+  ),
 });
 
 function Verify() {
   const { token } = Route.useParams();
-  const { data } = useSuspenseQuery(verificationOptions(token));
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  // Never show a cached ACTIVE result while offline: a card may have been revoked.
+  const { data, isLoading, isError } = useQuery({
+    ...verificationOptions(token),
+    enabled: online,
+    retry: false,
+  });
+  if (!online)
+    return (
+      <main className="auth-state" role="status">
+        <WifiOff size={42} />
+        <h1>{t("Verification needs a connection")}</h1>
+        <p>
+          {t(
+            "You are offline. Ask a chapter verifier with a connection to scan this card, so we can confirm it has not been revoked.",
+          )}
+        </p>
+        <button className="button" onClick={() => setOnline(navigator.onLine)}>
+          {t("Try again")}
+        </button>
+      </main>
+    );
+  if (isLoading)
+    return (
+      <main className="auth-state">
+        <p>{t("Checking this card…")}</p>
+      </main>
+    );
+  if (isError)
+    return (
+      <main className="auth-state">
+        <ShieldX size={42} />
+        <h1>{t("Verification is temporarily unavailable")}</h1>
+        <p>{t("Please check your connection and try again.")}</p>
+      </main>
+    );
   if (!data)
     return (
       <main className="auth-state">

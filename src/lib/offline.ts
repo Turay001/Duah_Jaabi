@@ -34,6 +34,8 @@ export async function registerOffline() {
   // download and push first-load bytes over the budget.
 }
 export async function clearMemberCache() {
+  const { clearOfflineCard } = await import("@/lib/card-cache");
+  clearOfflineCard();
   if ("caches" in window)
     for (const name of await caches.keys())
       if (name.startsWith("duah-card") || name.startsWith("workbox-runtime-"))

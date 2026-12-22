@@ -51,8 +51,22 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const response = await normalizeCatastrophicSsrResponse(
+        await handler.fetch(request, env, ctx),
+      );
+      // Verification results depend on live revocation state; never let a
+      // browser or edge cache serve a stale ACTIVE badge.
+      if (new URL(request.url).pathname.startsWith("/verify/")) {
+        const headers = new Headers(response.headers);
+        headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
+        headers.set("X-Robots-Tag", "noindex");
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        });
+      }
+      return response;
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

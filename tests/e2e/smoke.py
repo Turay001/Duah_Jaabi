@@ -141,7 +141,22 @@ def main():
         check("ACTIVE MEMBER" in page.locator(".status-pill").first.inner_text(), "public verification shows active status")
         check("tribe" not in page.locator("main").inner_text().lower(), "no private details on public page")
 
+        ctx.set_offline(True)
+        page.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        page.get_by_text("Verification needs a connection").wait_for(timeout=10000)
+        check(True, "offline verification refuses to show a cached ACTIVE badge")
+        ctx.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+
         page.goto(app + "/dashboard", wait_until="networkidle")
+        page.locator("article.card-real").wait_for(timeout=20000)
+        ctx.set_offline(True)
+        page.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        check("connection is needed" in page.locator(".notice").first.inner_text(), "offline dashboard warns that verification needs a connection")
+        check(page.locator("article.card-real").is_visible(), "saved card stays visible offline")
+        ctx.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+
         with page.expect_download() as dl:
             page.get_by_role("button", name="Download card (PNG)").click()
         check(dl.value.suggested_filename.endswith(".png"), "card PNG downloaded")
