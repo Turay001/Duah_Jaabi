@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { Download, Printer, ArrowRight, ShieldCheck, WifiOff } from "lucide-react";
-import QRCode from "qrcode";
+
 import logo from "@/assets/duah-jaabi-logo.webp.asset.json";
 import { pageHead } from "@/lib/config";
 import { t } from "@/lib/i18n";
@@ -106,11 +106,19 @@ function Dashboard() {
       setQr("");
       return;
     }
-    void QRCode.toDataURL(`${location.origin}/verify/${encodeURIComponent(token)}`, {
-      margin: 1,
-      width: 240,
-      errorCorrectionLevel: "M",
-    }).then(setQr);
+    let cancelled = false;
+    void import("qrcode").then(({ default: QRCode }) =>
+      QRCode.toDataURL(`${location.origin}/verify/${encodeURIComponent(token)}`, {
+        margin: 1,
+        width: 240,
+        errorCorrectionLevel: "M",
+      }).then((url) => {
+        if (!cancelled) setQr(url);
+      }),
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
 
   const exporter = useMutation({

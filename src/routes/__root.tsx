@@ -9,13 +9,11 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
-import type { User } from "@supabase/supabase-js";
-import { supabase } from "@/integrations/supabase/client";
+import { detectSignedIn, subscribeAuthPresence } from "@/lib/auth-presence";
 import { MemberSessionContext } from "@/components/member-session";
 
 import appCss from "../styles.css?url";
 import { SiteHeader, SiteFooter } from "@/components/site-shell";
-import { Toaster } from "@/components/ui/sonner";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
@@ -87,10 +85,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Duah Jaabi" },
-      { name: "description", content: "Unity, culture and progress for the Fullah community in Sierra Leone." },
+      {
+        name: "description",
+        content: "Unity, culture and progress for the Fullah community in Sierra Leone.",
+      },
       { name: "author", content: "Duah Jaabi" },
       { property: "og:title", content: "Duah Jaabi" },
-      { property: "og:description", content: "Unity, culture and progress for the Fullah community in Sierra Leone." },
+      {
+        property: "og:description",
+        content: "Unity, culture and progress for the Fullah community in Sierra Leone.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "theme-color", content: "#17583d" },
@@ -128,28 +132,29 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
-      setUser(session?.user ?? null);
+    const refresh = () => {
+      setSignedIn(detectSignedIn());
       setReady(true);
+    };
+    const unsubscribe = subscribeAuthPresence(() => {
+      refresh();
       void router.invalidate();
-      if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+      void queryClient.invalidateQueries();
     });
-    void supabase.auth.getUser().then(({ data }) => { setUser(data.user); setReady(true); });
-    return () => subscription.unsubscribe();
+    refresh();
+    return unsubscribe;
   }, [router, queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <MemberSessionContext.Provider value={{user,ready}}>
-      <SiteHeader />
-      <Outlet />
-      <SiteFooter />
-      <Toaster />
+      <MemberSessionContext.Provider value={{ signedIn, ready }}>
+        <SiteHeader />
+        <Outlet />
+        <SiteFooter />
       </MemberSessionContext.Provider>
     </QueryClientProvider>
   );

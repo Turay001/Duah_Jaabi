@@ -23,12 +23,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           python -m pip install --quiet playwright
-
-      - name: Typecheck, unit tests, build
-        run: |
-          bunx tsc --noEmit
-          bun run test
-          bun run build
+          python -m playwright install --with-deps chromium
 
       - name: Create local dev environment
         run: |
@@ -40,6 +35,15 @@ jobs:
           sed -i 's|^SUPABASE_SERVICE_ROLE_KEY=.*|SUPABASE_SERVICE_ROLE_KEY=sb_secret_local_dev|' .env
           sed -i "s|^CARD_SIGNING_KEY=.*|CARD_SIGNING_KEY=$(openssl rand -hex 32)|" .env
           sed -i "s|^MEMBER_ENCRYPTION_KEY=.*|MEMBER_ENCRYPTION_KEY=$(openssl rand -hex 32)|" .env
+
+      - name: Typecheck, unit tests, build
+        run: |
+          bunx tsc --noEmit
+          bun run test
+          bun run build
+
+      - name: Performance budget (Moto G4 / Fast 3G)
+        run: python scripts/perf-budget.py
 
       - name: Start local Supabase harness and app
         run: |

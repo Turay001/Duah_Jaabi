@@ -6,3 +6,5 @@ pnpm-lock.yaml
 package-lock.json
 bun.lock
 routeTree.gen.ts
+# Hand-minified to keep the first-load stylesheet inside the low-bandwidth budget.
+src/styles.css

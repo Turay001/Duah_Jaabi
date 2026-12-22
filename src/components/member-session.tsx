@@ -1,3 +1,10 @@
-import {createContext,useContext} from 'react';import type {User} from '@supabase/supabase-js';
-export const MemberSessionContext=createContext<{user:User|null;ready:boolean}>({user:null,ready:false});
-export function useMemberSession(){return useContext(MemberSessionContext);}
+import { createContext, useContext } from "react";
+
+export const MemberSessionContext = createContext<{ signedIn: boolean; ready: boolean }>({
+  signedIn: false,
+  ready: false,
+});
+
+export function useMemberSession() {
+  return useContext(MemberSessionContext);
+}

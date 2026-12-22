@@ -1,9 +1,58 @@
-import {z} from 'zod';
-export const phoneSchema=z.string().trim().regex(/^\+[1-9]\d{7,14}$/,'Enter a phone number with its country code.');
-export function normalizePhone(input:string){const p=input.replace(/[\s()-]/g,'');return p.startsWith('+')?p:`+232${p.replace(/^0/,'')}`;}
-export function isMinor(dob:string,today=new Date()){if(!dob)return false;const birth=new Date(`${dob}T12:00:00Z`);const threshold=new Date(today);threshold.setUTCFullYear(threshold.getUTCFullYear()-18);return birth>threshold;}
-export const registrationSchema=z.object({full_name:z.string().trim().min(2,'Enter your full name.').max(150),sex:z.enum(['Male','Female']),category:z.enum(['Ordinary','Youth','Women','Elder']),chapter_id:z.uuid('Choose your district chapter.'),area_zone:z.string().trim().min(1,'Enter your area or zone.').max(150),date_of_birth:z.string().max(10),photo_path:z.string().min(1,'Add a passport-style photograph.').max(250)}).superRefine((v,ctx)=>{if(v.date_of_birth){const d=new Date(v.date_of_birth);if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date_of_birth)||isNaN(d.getTime())||v.date_of_birth>new Date().toISOString().slice(0,10)||v.date_of_birth<'1900-01-01')ctx.addIssue({code:'custom',path:['date_of_birth'],message:'Enter a valid date of birth.'});}});
-export const consentSchema=z.object({terms:z.boolean(),privacy:z.boolean(),typed_name:z.string().trim().min(2).max(150),guardian_name:z.string().max(150),guardian_phone:z.string().max(20),guardian_consent:z.boolean()});
-export function consentError(data:z.infer<typeof registrationSchema>,consent:z.infer<typeof consentSchema>){if(!consent.terms||!consent.privacy)return 'Please accept the terms and privacy policy.';if(consent.typed_name.trim().toLowerCase()!==data.full_name.trim().toLowerCase())return 'Your typed name must match your full name.';if(isMinor(data.date_of_birth)&&(!consent.guardian_consent||consent.guardian_name.trim().length<2||!phoneSchema.safeParse(consent.guardian_phone).success))return 'A guardian’s name, phone and consent are required for members under 18.';return null;}
-export type RegistrationData=z.infer<typeof registrationSchema>;
-export const emptyRegistration={full_name:'',sex:'',category:'Ordinary',chapter_id:'',area_zone:'',date_of_birth:'',photo_path:''};
+import { z } from "zod";
+import { isMinor, normalizePhone, phonePattern } from "@/lib/registration-core";
+export { emptyRegistration, isMinor, normalizePhone, phonePattern } from "@/lib/registration-core";
+export const phoneSchema = z
+  .string()
+  .trim()
+  .regex(phonePattern, "Enter a phone number with its country code.");
+export const registrationSchema = z
+  .object({
+    full_name: z.string().trim().min(2, "Enter your full name.").max(150),
+    sex: z.enum(["Male", "Female"]),
+    category: z.enum(["Ordinary", "Youth", "Women", "Elder"]),
+    chapter_id: z.uuid("Choose your district chapter."),
+    area_zone: z.string().trim().min(1, "Enter your area or zone.").max(150),
+    date_of_birth: z.string().max(10),
+    photo_path: z.string().min(1, "Add a passport-style photograph.").max(250),
+  })
+  .superRefine((v, ctx) => {
+    if (v.date_of_birth) {
+      const d = new Date(v.date_of_birth);
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(v.date_of_birth) ||
+        isNaN(d.getTime()) ||
+        v.date_of_birth > new Date().toISOString().slice(0, 10) ||
+        v.date_of_birth < "1900-01-01"
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["date_of_birth"],
+          message: "Enter a valid date of birth.",
+        });
+    }
+  });
+export const consentSchema = z.object({
+  terms: z.boolean(),
+  privacy: z.boolean(),
+  typed_name: z.string().trim().min(2).max(150),
+  guardian_name: z.string().max(150),
+  guardian_phone: z.string().max(20),
+  guardian_consent: z.boolean(),
+});
+export function consentError(
+  data: z.infer<typeof registrationSchema>,
+  consent: z.infer<typeof consentSchema>,
+) {
+  if (!consent.terms || !consent.privacy) return "Please accept the terms and privacy policy.";
+  if (consent.typed_name.trim().toLowerCase() !== data.full_name.trim().toLowerCase())
+    return "Your typed name must match your full name.";
+  if (
+    isMinor(data.date_of_birth) &&
+    (!consent.guardian_consent ||
+      consent.guardian_name.trim().length < 2 ||
+      !phoneSchema.safeParse(consent.guardian_phone).success)
+  )
+    return "A guardian’s name, phone and consent are required for members under 18.";
+  return null;
+}
+export type RegistrationData = z.infer<typeof registrationSchema>;

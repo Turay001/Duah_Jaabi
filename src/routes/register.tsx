@@ -1,8 +1,112 @@
-import {createFileRoute,Link,useNavigate,useHydrated} from '@tanstack/react-router';import {useSuspenseQuery,useQuery,useMutation,useQueryClient} from '@tanstack/react-query';import {useServerFn} from '@tanstack/react-start';import {useEffect,useState} from 'react';import {ArrowRight,ShieldCheck,CheckCircle2} from 'lucide-react';
-import {pageHead,declaration} from '@/lib/config';import {t} from '@/lib/i18n';import {PhoneFields} from '@/components/phone-login';import {FormSelect} from '@/components/form-select';import {PageError,PageNotFound,PageLoading} from '@/components/route-feedback';import {useMemberSession} from '@/components/member-session';import {chapterOptions,draftOptions} from '@/lib/member.queries';import {registrationSchema,consentSchema,consentError,emptyRegistration,isMinor} from '@/lib/registration';import {saveRegistration} from '@/lib/member-api.functions';import {supabase} from '@/integrations/supabase/client';import {compressPhoto} from '@/lib/files';
-export const Route=createFileRoute('/register')({validateSearch:(s:Record<string,unknown>):{step?:number}=>typeof s['step']==='number'?{step:s['step']}:{},head:()=>pageHead('Become a member','Join Duah Jaabi in a few simple steps. Your chapter reviews your registration.'),loader:({context})=>context.queryClient.ensureQueryData(chapterOptions),component:Register,errorComponent:PageError,notFoundComponent:PageNotFound,pendingComponent:PageLoading});
-function Register(){const navigate=useNavigate({from:'/register'});const search=Route.useSearch();const step=Math.min(4,Math.max(1,search.step??1));const {data:chapters}=useSuspenseQuery(chapterOptions);const {user,ready}=useMemberSession();const hydrated=useHydrated();const draft=useQuery({...draftOptions,enabled:!!user});const [details,setDetails]=useState(emptyRegistration);const [consent,setConsent]=useState({terms:false,privacy:false,typed_name:'',guardian_name:'',guardian_phone:'',guardian_consent:false});const [error,setError]=useState('');const [uploading,setUploading]=useState(false);const [photoUrl,setPhotoUrl]=useState('');const queryClient=useQueryClient();const save=useServerFn(saveRegistration);const mutation=useMutation({mutationFn:save,onSuccess:()=>{void queryClient.invalidateQueries({queryKey:['my-membership']});void queryClient.invalidateQueries({queryKey:['my-draft']});}});
-useEffect(()=>{if(draft.data){const p=draft.data;setDetails({full_name:p.full_name,sex:p.sex??'',category:p.category,chapter_id:p.chapter_id??'',area_zone:p.area_zone,date_of_birth:p.date_of_birth??'',photo_path:p.photo_path??''});if(step===1&&(p.status==='DRAFT'||p.status==='REJECTED'))void navigate({to:'.',search:{step:2},replace:true});}},[draft.data]);
-const set=(key:keyof typeof details,value:string)=>setDetails(d=>({...d,[key]:value}));async function upload(file:File){if(!user)return;setUploading(true);setError('');try{const blob=await compressPhoto(file);const path=`${user.id}/${crypto.randomUUID()}.webp`;const {error:e}=await supabase.storage.from('member-photos').upload(path,blob,{contentType:'image/webp'});if(e)throw new Error('Your photograph could not be uploaded. Please try again.');set('photo_path',path);if(photoUrl)URL.revokeObjectURL(photoUrl);setPhotoUrl(URL.createObjectURL(blob));}catch(e){setError(e instanceof Error?e.message:'Photo upload failed.');}finally{setUploading(false);}}
-async function next(submit:boolean){setError('');const parsed=registrationSchema.safeParse(details);if(!parsed.success){setError(parsed.error.issues[0]?.message??'Please check your details.');return;}const c=consentSchema.safeParse({...consent,typed_name:submit?consent.typed_name:'Draft signature'});if(!c.success){setError('Please check your declaration.');return;}if(submit){const problem=consentError(parsed.data,c.data);if(problem){setError(problem);return;}}try{await mutation.mutateAsync({data:{details:parsed.data,consent:c.data,submit}});await navigate({to:'.',search:{step:submit?4:3}});}catch(e){setError(e instanceof Error?e.message:'Your registration could not be saved.');}}
-const submitted=draft.data?.status==='PENDING'||draft.data?.status==='APPROVED';const current=submitted?4:(!user?1:step);return <main className="form-layout"><aside className="form-aside"><span className="eyebrow">{t('YOUR COMMUNITY. YOUR NEXT CHAPTER.')}</span><h1>{t('It starts with you.')}<br/>{t('It grows with us.')}</h1><p>{t('Become part of a community built on unity, culture and progress. A few essential details are all we need to get started.')}</p><div className="aside-note"><ShieldCheck size={21}/>{t('Your information is private. Optional details can be added later, at your own pace.')}</div></aside><section className="form-panel"><div className="form-stepper" aria-label="Registration progress">{[1,2,3,4].map(n=><span key={n} className={n<=current?'done':''}/>)}</div><span className="step-label">{t('STEP')} {current} {t('OF')} 4 · {t(['Verify your phone','Your essential details','Declaration & consent','Your next chapter'][current-1]??'Registration')}</span>{error&&<div className="error-message" role="alert">{t(error)}</div>}{!ready&&hydrated?<p>{t('Checking your membership…')}</p>:current===1?<><h2>{t('Let’s make a connection')}</h2><p>{t('Verify your phone number to begin. We’ll send you a secure code by text message.')}</p><PhoneFields onVerified={()=>{void navigate({to:'.',search:{step:2}});}}/><p style={{marginTop:26}}>{t('Already a member?')} <Link to="/login" className="text-button">{t('Sign in')}</Link></p></>:current===2?<><h2>{t('Tell us a little about yourself')}</h2><p>{t('These essential details help your chapter welcome you. Your progress is saved when you continue.')}</p>{draft.data?.status==='REJECTED'&&<div className="notice">{t('Your chapter requested changes:')} {draft.data.rejection_reason}</div>}<label className="field">{t('Full name')}<input value={details.full_name} maxLength={150} onChange={e=>set('full_name',e.target.value)} autoComplete="name" required/></label><div className="fields-grid"><FormSelect label="Sex" value={details.sex} onChange={v=>set('sex',v)} options={['Male','Female'].map(x=>({value:x,label:x}))}/><FormSelect label="Membership category" value={details.category} onChange={v=>set('category',v)} options={['Ordinary','Youth','Women','Elder'].map(x=>({value:x,label:x}))}/></div><FormSelect label="District chapter" value={details.chapter_id} onChange={v=>set('chapter_id',v)} options={chapters.map(x=>({value:x.id,label:x.name}))} placeholder="Choose your district"/><label className="field">{t('Area / zone')}<input value={details.area_zone} maxLength={150} onChange={e=>set('area_zone',e.target.value)} required/></label><label className="field">{t('Date of birth (optional)')}<input type="date" value={details.date_of_birth} onChange={e=>set('date_of_birth',e.target.value)}/><small>{t('If you are under 18, provide your date of birth so we can collect guardian consent.')}</small></label><label className="field">{t('Passport-style photograph')}{photoUrl&&<img className="photo-thumb" src={photoUrl} alt="Your photograph"/>}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={e=>{const f=e.target.files?.[0];if(f)void upload(f);}}/><small>{t(uploading?'Compressing and uploading…':details.photo_path?'Photograph saved. You can choose another.':'JPG, PNG or WebP. We compress it to save your data.')}</small></label><div className="form-actions"><Link to="/" className="subtle-button">{t('Return home')}</Link><button className="button" onClick={()=>void next(false)} disabled={mutation.isPending||uploading}>{t(mutation.isPending?'Saving…':'Save & continue')}<ArrowRight size={16}/></button></div></>:current===3?<><h2>{t('A shared commitment')}</h2><p>{t('Please read the declaration and confirm your choices. Nothing is selected for you.')}</p><div className="declaration">{t(declaration)}</div><label className="check-field"><input type="checkbox" checked={consent.terms} onChange={e=>setConsent(c=>({...c,terms:e.target.checked}))}/><span>{t('I agree to the')} <Link to="/terms">{t('terms of membership')}</Link>.</span></label><label className="check-field"><input type="checkbox" checked={consent.privacy} onChange={e=>setConsent(c=>({...c,privacy:e.target.checked}))}/><span>{t('I have read and accept the')} <Link to="/privacy">{t('privacy policy')}</Link>.</span></label><label className="field">{t('Type your full name to sign')}<input value={consent.typed_name} maxLength={150} onChange={e=>setConsent(c=>({...c,typed_name:e.target.value}))}/><small>{t('Your declaration date is recorded when you submit.')}</small></label>{isMinor(details.date_of_birth)&&<><div className="notice">{t('Guardian consent is required because you are under 18.')}</div><label className="field">{t('Guardian full name')}<input value={consent.guardian_name} maxLength={150} onChange={e=>setConsent(c=>({...c,guardian_name:e.target.value}))}/></label><label className="field">{t('Guardian phone number')}<input type="tel" value={consent.guardian_phone} maxLength={20} onChange={e=>setConsent(c=>({...c,guardian_phone:e.target.value}))}/></label><label className="check-field"><input type="checkbox" checked={consent.guardian_consent} onChange={e=>setConsent(c=>({...c,guardian_consent:e.target.checked}))}/>{t('My guardian consents to this membership.')}</label></>}<div className="form-actions"><button className="subtle-button" onClick={()=>void navigate({to:'.',search:{step:2}})}>{t('Back to details')}</button><button className="button" disabled={mutation.isPending} onClick={()=>void next(true)}>{t(mutation.isPending?'Submitting…':'Submit registration')}<ArrowRight size={16}/></button></div></>:<><CheckCircle2 size={42} style={{color:'var(--primary)',marginTop:28}}/><h2>{t('You’ve taken the first step')}</h2><p>{t('Your registration is pending review by your district chapter. Your membership card will appear on your dashboard after approval.')}</p><span className="status-pill">{t(draft.data?.status==='APPROVED'?'APPROVED':'PENDING REVIEW')}</span><div className="notice">{t('Want to tell us more? Complete your optional profile now, or come back later.')}</div><div className="form-actions"><Link to="/dashboard" className="text-button">{t('Skip for now')}</Link><Link to="/profile" className="button">{t('Complete your profile')}<ArrowRight size={16}/></Link></div></>}</section></main>}
+import { createFileRoute, Link, useNavigate, useHydrated } from "@tanstack/react-router";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect } from "react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
+import { pageHead } from "@/lib/config";
+import { t } from "@/lib/i18n";
+import { PhoneFields } from "@/components/phone-login";
+import { PageError, PageNotFound, PageLoading } from "@/components/route-feedback";
+import { useMemberSession } from "@/components/member-session";
+import { chapterOptions, draftOptions } from "@/lib/member.queries";
+const RegisterSteps = lazy(() =>
+  import("@/components/register-form").then((m) => ({ default: m.RegisterSteps })),
+);
+export const Route = createFileRoute("/register")({
+  validateSearch: (s: Record<string, unknown>): { step?: number } =>
+    typeof s["step"] === "number" ? { step: s["step"] } : {},
+  head: () =>
+    pageHead(
+      "Become a member",
+      "Join Duah Jaabi in a few simple steps. Your chapter reviews your registration.",
+    ),
+  loader: ({ context }) => context.queryClient.ensureQueryData(chapterOptions),
+  component: Register,
+  errorComponent: PageError,
+  notFoundComponent: PageNotFound,
+  pendingComponent: PageLoading,
+});
+function Register() {
+  const navigate = useNavigate({ from: "/register" });
+  const search = Route.useSearch();
+  const step = Math.min(4, Math.max(1, search.step ?? 1));
+  useSuspenseQuery(chapterOptions);
+  const { signedIn, ready } = useMemberSession();
+  const hydrated = useHydrated();
+  const draft = useQuery({ ...draftOptions, enabled: signedIn });
+  useEffect(() => {
+    if (
+      step === 1 &&
+      draft.data &&
+      (draft.data.status === "DRAFT" || draft.data.status === "REJECTED")
+    )
+      void navigate({ to: ".", search: { step: 2 }, replace: true });
+  }, [draft.data, step, navigate]);
+  const submitted = draft.data?.status === "PENDING" || draft.data?.status === "APPROVED";
+  const current = submitted ? 4 : !signedIn ? 1 : step;
+  return (
+    <main className="form-layout">
+      <aside className="form-aside">
+        <span className="eyebrow">{t("YOUR COMMUNITY. YOUR NEXT CHAPTER.")}</span>
+        <h1>
+          {t("It starts with you.")}
+          <br />
+          {t("It grows with us.")}
+        </h1>
+        <p>
+          {t(
+            "Become part of a community built on unity, culture and progress. A few essential details are all we need to get started.",
+          )}
+        </p>
+        <div className="aside-note">
+          <ShieldCheck size={21} />
+          {t("Your information is private. Optional details can be added later, at your own pace.")}
+        </div>
+      </aside>
+      <section className="form-panel">
+        <div className="form-stepper" aria-label="Registration progress">
+          {[1, 2, 3, 4].map((n) => (
+            <span key={n} className={n <= current ? "done" : ""} />
+          ))}
+        </div>
+        <span className="step-label">
+          {t("STEP")} {current} {t("OF")} 4 ·{" "}
+          {t(
+            [
+              "Verify your phone",
+              "Your essential details",
+              "Declaration & consent",
+              "Your next chapter",
+            ][current - 1] ?? "Registration",
+          )}
+        </span>
+        {!ready && hydrated ? (
+          <p>{t("Checking your membership…")}</p>
+        ) : current === 1 ? (
+          <>
+            <h2>{t("Let’s make a connection")}</h2>
+            <p>
+              {t(
+                "Verify your phone number to begin. We’ll send you a secure code by text message.",
+              )}
+            </p>
+            <PhoneFields
+              onVerified={() => {
+                void navigate({ to: ".", search: { step: 2 } });
+              }}
+            />
+            <p style={{ marginTop: 26 }}>
+              {t("Already a member?")}{" "}
+              <Link to="/login" className="text-button">
+                {t("Sign in")}
+              </Link>
+            </p>
+          </>
+        ) : (
+          <Suspense fallback={<p>{t("Loading your registration…")}</p>}>
+            <RegisterSteps current={current as 2 | 3 | 4} />
+          </Suspense>
+        )}
+      </section>
+    </main>
+  );
+}

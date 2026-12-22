@@ -22,3 +22,18 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Performance budget (measured)
+
+Measured with `python scripts/perf-budget.py` against the production build
+(`.output/public` + `.output/server/index.mjs`) in Chromium emulating Moto G4,
+Fast 3G (1.6 Mbps down, 150 ms RTT) and 4× CPU throttling, cache disabled,
+360px viewport:
+
+| Route       |  First-load transfer |       LCP | Route-specific JS (gzip) |
+| ----------- | -------------------: | --------: | -----------------------: |
+| `/` (Home)  | 151,445 B (147.9 KB) | 2370.9 ms |             0 B (0.0 KB) |
+| `/register` | 151,375 B (147.8 KB) | 1047.0 ms |         4,380 B (4.3 KB) |
+
+Budgets enforced by CI: first load < 150 KB transferred, LCP < 3 s, route-specific
+JS < 70 KB gzip, no web fonts, WebP content images, no `og:image`/`twitter:image`.
