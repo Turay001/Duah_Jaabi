@@ -35,3 +35,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python bytecode from local test/perf harnesses
+__pycache__/
+*.pyc
