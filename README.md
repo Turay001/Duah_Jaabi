@@ -118,8 +118,8 @@ Fast 3G (1.6 Mbps down, 150 ms RTT) and 4× CPU throttling, cache disabled,
 
 | Route       | First-load transfer |       LCP | Route-specific JS (gzip) |
 | ----------- | ------------------: | --------: | -----------------------: |
-| `/` (Home)  | 152,084 B (148.5 KB) | 2307.8 ms |              0 B (0.0 KB) |
-| `/register` | 151,976 B (148.4 KB) | 1070.0 ms |          4,343 B (4.2 KB) |
+| `/` (Home)  | 151,520 B (148.0 KB) | 2393.1 ms |              0 B (0.0 KB) |
+| `/register` | 151,396 B (147.8 KB) | 1087.0 ms |          4,330 B (4.2 KB) |
 
 Budgets enforced by CI: first load < 150 KB transferred, LCP < 3 s,
 route-specific JS < 70 KB gzip, no web fonts, WebP content images, no
