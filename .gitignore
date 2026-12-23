@@ -42,9 +42,11 @@ __pycache__/
 
 # Supabase local CLI state
 .supabase/
-
+supabase/.temp/
+supabase/.branches/
 
 # Local reference material (do not commit)
 reference-supabase-rls/
 reference-supabase-rls.zip
+formimages/
 
