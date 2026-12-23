@@ -87,11 +87,17 @@ function Verify() {
       </main>
     );
   const ok = data.status === "ACTIVE";
+  const statusLabel =
+    data.status === "ACTIVE"
+      ? "ACTIVE MEMBER"
+      : data.status === "SUSPENDED"
+        ? "MEMBERSHIP SUSPENDED"
+        : "MEMBERSHIP REVOKED";
   return (
     <main className="auth-state">
       {ok ? <BadgeCheck size={46} style={{ color: "var(--primary)" }} /> : <ShieldX size={46} />}
       <span className="status-pill" role="status">
-        {t(ok ? "ACTIVE MEMBER" : "MEMBERSHIP REVOKED")}
+        {t(statusLabel)}
       </span>
       {data.photoUrl && (
         <img

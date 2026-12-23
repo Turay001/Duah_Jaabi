@@ -152,6 +152,7 @@ export const KEYS = [
   "MEMBER SIGN IN",
   "MEMBERSHIP CARD",
   "MEMBERSHIP REVOKED",
+  "MEMBERSHIP SUSPENDED",
   "MY MEMBERSHIP",
   "Made for our community, wherever you are.",
   "Marital Status",

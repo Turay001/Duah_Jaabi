@@ -41,10 +41,11 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 // Never let unit tests talk to a hosted Supabase project.
-if (process.env.SUPABASE_URL) {
+const supabaseUrl = process.env["SUPABASE_URL"];
+if (supabaseUrl) {
   let host: string | undefined;
   try {
-    host = new URL(process.env.SUPABASE_URL).hostname;
+    host = new URL(supabaseUrl).hostname;
   } catch {
     throw new Error("SUPABASE_URL is not a valid URL.");
   }

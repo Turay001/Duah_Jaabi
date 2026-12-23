@@ -49,7 +49,7 @@ describe("i18n", () => {
         if (!/\.(ts|tsx)$/.test(entry.name) || entry.name.includes(".test.") || entry.name.includes(".spec.")) continue;
         const src = fs.readFileSync(file, "utf8");
         for (const m of src.matchAll(/\bt\(\s*(["'])((?:\\.|(?!\1).)*)\1/gs)) {
-          const decoded = m[2]
+          const decoded = (m[2] ?? "")
             .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
             .replace(/\\"/g, '"')
             .replace(/\\'/g, "'")
@@ -57,8 +57,12 @@ describe("i18n", () => {
             .trim();
           used.add(decoded);
         }
-        for (const m of src.matchAll(/<FormSelect\s+label="([^"]+)"/g)) used.add(m[1]);
-        for (const m of src.matchAll(/\btext\([^,]+,\s*"([^"]+)"/g)) used.add(m[1]);
+        for (const m of src.matchAll(/<FormSelect\s+label="([^"]+)"/g)) {
+          if (m[1]) used.add(m[1]);
+        }
+        for (const m of src.matchAll(/\btext\([^,]+,\s*"([^"]+)"/g)) {
+          if (m[1]) used.add(m[1]);
+        }
       }
     };
     walk(root);
