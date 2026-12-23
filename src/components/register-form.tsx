@@ -41,7 +41,7 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
         sex: p.sex ?? "",
         category: p.category,
         chapter_id: p.chapter_id ?? "",
-        area_zone: p.area_zone,
+        area_zone: p.area_zone ?? "",
         date_of_birth: p.date_of_birth ?? "",
         photo_path: p.photo_path ?? "",
       });
@@ -166,12 +166,11 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
             placeholder="Choose your district"
           />
           <label className="field">
-            {t("Area / zone")}
+            {t("Area / zone (optional)")}
             <input
               value={details.area_zone}
               maxLength={150}
               onChange={(e) => set("area_zone", e.target.value)}
-              required
             />
           </label>
           <label className="field">
@@ -188,7 +187,7 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
             </small>
           </label>
           <label className="field">
-            {t("Passport-style photograph")}
+            {t("Passport-style photograph (required)")}
             {photoUrl && <img className="photo-thumb" src={photoUrl} alt="Your photograph" />}
             <input
               type="file"
@@ -205,9 +204,10 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
                   ? "Compressing and uploading…"
                   : details.photo_path
                     ? "Photograph saved. You can choose another."
-                    : "JPG, PNG or WebP. We compress it to save your data.",
+                    : "Required to submit. JPG, PNG or WebP. We compress it to save your data. On a slow network, wait for the upload to finish, then try again if it fails.",
               )}
             </small>
+            {error && !uploading ? <small>{t("Your other details stay saved as a draft when you use Save & continue.")}</small> : null}
           </label>
           <div className="form-actions">
             <Link to="/" className="subtle-button">

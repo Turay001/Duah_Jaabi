@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { pageHead } from "@/lib/config";
 import { t } from "@/lib/i18n";
 import { adminOptions } from "@/lib/member.queries";
-import { features } from "@/lib/feature-flags";
-import { supabase } from "@/integrations/supabase/client";
+import { registerWalkIn } from "@/lib/member-api.functions";
 import { PageError, PageNotFound } from "@/components/route-feedback";
+import { isMinor, normalizePhone } from "@/lib/registration-core";
 
 export const Route = createFileRoute("/_authenticated/admin_/walk-in")({
   head: () => ({
@@ -18,30 +19,42 @@ export const Route = createFileRoute("/_authenticated/admin_/walk-in")({
   notFoundComponent: PageNotFound,
 });
 
+async function fileToDataUrl(file: File) {
+  const { compressPhoto } = await import("@/lib/files");
+  const blob = await compressPhoto(file);
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read photo."));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(blob);
+  });
+}
+
 function WalkInEnrollment() {
   const admin = useQuery(adminOptions(0));
   const queryClient = useQueryClient();
-  const [memberId, setMemberId] = useState("");
-  const [paperFormNo, setPaperFormNo] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [sex, setSex] = useState("");
-  const [chapterId, setChapterId] = useState("");
-  const [areaZone, setAreaZone] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
-  const [photoPath, setPhotoPath] = useState("");
+  const submitWalkIn = useServerFn(registerWalkIn);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [memberPhoto, setMemberPhoto] = useState("");
+  const [paperPhoto, setPaperPhoto] = useState("");
+  const [form, setForm] = useState({
+    phone: "",
+    full_name: "",
+    sex: "",
+    category: "Ordinary",
+    chapter_id: "",
+    area_zone: "",
+    date_of_birth: "",
+    form_date: "",
+    paper_form_no: "",
+    guardian_name: "",
+    guardian_phone: "",
+    guardian_consent: false,
+  });
 
-  if (!features.walkInEnrollment)
-    return (
-      <main className="auth-state">
-        <h1>{t("Not available")}</h1>
-        <p>{t("This feature is not enabled yet.")}</p>
-        <Link to="/" className="button">
-          {t("Go home")}
-        </Link>
-      </main>
-    );
+  const set = (k: keyof typeof form, v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
+
   if (admin.isLoading)
     return (
       <main className="page-main" aria-label="Loading">
@@ -75,24 +88,15 @@ function WalkInEnrollment() {
       </main>
     );
 
-  async function upload(file: File) {
+  async function onPhoto(file: File, kind: "member" | "paper") {
     setBusy(true);
     setMessage("");
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) throw new Error(t("Please verify your phone number again."));
-      const { compressPhoto } = await import("@/lib/files");
-      const blob = await compressPhoto(file);
-      const path = `${user.id}/paper/${crypto.randomUUID()}.webp`;
-      const { error } = await supabase.storage
-        .from("member-photos")
-        .upload(path, blob, { contentType: "image/webp" });
-      if (error) throw new Error(t("Your photograph could not be uploaded. Please try again."));
-      setPhotoPath(path);
+      const dataUrl = await fileToDataUrl(file);
+      if (kind === "member") setMemberPhoto(dataUrl);
+      else setPaperPhoto(dataUrl);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : t("Action failed."));
+      setMessage(e instanceof Error ? e.message : t("Photo could not be processed."));
     } finally {
       setBusy(false);
     }
@@ -101,49 +105,33 @@ function WalkInEnrollment() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setMessage("");
-    if (
-      !memberId.trim() ||
-      !paperFormNo.trim() ||
-      fullName.trim().length < 2 ||
-      !sex ||
-      !chapterId ||
-      !areaZone.trim()
-    ) {
+    const phone = normalizePhone(form.phone);
+    if (!/^\+[1-9][0-9]{7,14}$/.test(phone)) { setMessage(t("Enter a valid phone number.")); return; }
+    if (form.full_name.trim().length < 2 || !form.sex || !form.chapter_id || !form.paper_form_no.trim()) {
       setMessage(t("Please complete the required details."));
       return;
     }
+    if (!memberPhoto || !paperPhoto) { setMessage(t("Member photo and signed paper form photo are required.")); return; }
+    if (isMinor(form.date_of_birth) && (form.guardian_name.trim().length < 2 || !/^\+[1-9][0-9]{7,14}$/.test(normalizePhone(form.guardian_phone)) || !form.guardian_consent)) {
+      setMessage(t("Guardian name, phone and consent are required for members under 18."));
+      return;
+    }
+
     setBusy(true);
     try {
-      const { error } = await (
-        supabase as unknown as {
-          rpc: (
-            fn: string,
-            params: Record<string, unknown>,
-          ) => Promise<{ error: { message: string } | null }>;
-        }
-      ).rpc("register_walk_in", {
-        member_id: memberId.trim(),
-        payload: {
-          full_name: fullName.trim(),
-          sex,
-          chapter_id: chapterId,
-          area_zone: areaZone.trim(),
-          date_of_birth: dateOfBirth || null,
-          paper_form_no: paperFormNo.trim(),
-          paper_photo_path: photoPath || null,
-          photo_path: photoPath || null,
-        },
-      });
-      if (error) throw new Error(error.message);
+      await submitWalkIn({ data: {
+        ...form,
+        phone,
+        area_zone: form.area_zone.trim(),
+        paper_form_no: form.paper_form_no.trim(),
+        guardian_phone: form.guardian_phone ? normalizePhone(form.guardian_phone) : "",
+        member_photo_base64: memberPhoto,
+        paper_form_photo_base64: paperPhoto,
+      } });
       setMessage(t("Paper form submitted for review."));
-      setMemberId("");
-      setPaperFormNo("");
-      setFullName("");
-      setSex("");
-      setChapterId("");
-      setAreaZone("");
-      setDateOfBirth("");
-      setPhotoPath("");
+      setForm({ phone: "", full_name: "", sex: "", category: "Ordinary", chapter_id: "", area_zone: "", date_of_birth: "", form_date: "", paper_form_no: "", guardian_name: "", guardian_phone: "", guardian_consent: false });
+      setMemberPhoto("");
+      setPaperPhoto("");
       void queryClient.invalidateQueries({ queryKey: ["admin-members"] });
     } catch (err) {
       setMessage(err instanceof Error ? err.message : t("Action failed."));
@@ -152,105 +140,58 @@ function WalkInEnrollment() {
     }
   }
 
+  const minor = isMinor(form.date_of_birth);
+
   return (
     <main className="page-main">
       <span className="eyebrow">{t("ADMINISTRATION")}</span>
       <h1>{t("Walk-in paper-form enrollment")}</h1>
-      <p>{t("Record a member who submitted a paper form. Their profile must already exist.")}</p>
-      {message && (
-        <p className="notice" role="status">
-          {message}
-        </p>
-      )}
+      <p>{t("Record a member who submitted a signed paper form. This creates their account and saves the paper record.")}</p>
+      {message && <p className="notice" role="status">{message}</p>}
       <form className="panel" onSubmit={(e) => void submit(e)}>
-        <label className="field">
-          {t("Member ID")}
-          <input
-            required
-            value={memberId}
-            onChange={(e) => setMemberId(e.target.value)}
-            maxLength={36}
-          />
-        </label>
-        <label className="field">
-          {t("Paper form number")}
-          <input
-            required
-            value={paperFormNo}
-            onChange={(e) => setPaperFormNo(e.target.value)}
-            maxLength={50}
-          />
-        </label>
-        <label className="field">
-          {t("Full name")}
-          <input
-            required
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            maxLength={150}
-          />
-        </label>
-        <label className="field">
-          {t("Sex")}
-          <select
-            required
-            value={sex}
-            onChange={(e) => setSex(e.target.value)}
-            className="form-select"
-          >
+        <label className="field">{t("Phone number")}<input required value={form.phone} onChange={(e) => set("phone", e.target.value)} maxLength={20} placeholder="+232..." /></label>
+        <label className="field">{t("Full name")}<input required value={form.full_name} onChange={(e) => set("full_name", e.target.value)} maxLength={150} /></label>
+        <label className="field">{t("Sex")}
+          <select required value={form.sex} onChange={(e) => set("sex", e.target.value)} className="form-select">
             <option value="">{t("Choose an option")}</option>
             <option value="Male">Male</option>
             <option value="Female">Female</option>
           </select>
         </label>
-        <label className="field">
-          {t("District chapter")}
-          <select
-            required
-            value={chapterId}
-            onChange={(e) => setChapterId(e.target.value)}
-            className="form-select"
-          >
-            <option value="">{t("Choose an option")}</option>
-            {admin.data.chapters.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+        <label className="field">{t("Membership category")}
+          <select value={form.category} onChange={(e) => set("category", e.target.value)} className="form-select">
+            {["Ordinary","Youth","Women","Elder"].map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
         </label>
-        <label className="field">
-          {t("Area / zone")}
-          <input
-            required
-            value={areaZone}
-            onChange={(e) => setAreaZone(e.target.value)}
-            maxLength={150}
-          />
+        <label className="field">{t("District chapter")}
+          <select required value={form.chapter_id} onChange={(e) => set("chapter_id", e.target.value)} className="form-select">
+            <option value="">{t("Choose an option")}</option>
+            {admin.data.chapters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
         </label>
-        <label className="field">
-          {t("Date of birth (optional)")}
-          <input type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} />
+        <label className="field">{t("Area / zone (optional)")}<input value={form.area_zone} onChange={(e) => set("area_zone", e.target.value)} maxLength={150} /></label>
+        <label className="field">{t("Date of birth (optional)")}<input type="date" value={form.date_of_birth} onChange={(e) => set("date_of_birth", e.target.value)} /></label>
+        <label className="field">{t("Paper form date")}<input type="date" value={form.form_date} onChange={(e) => set("form_date", e.target.value)} /></label>
+        <label className="field">{t("Paper form number")}<input required value={form.paper_form_no} onChange={(e) => set("paper_form_no", e.target.value)} maxLength={100} /></label>
+        {minor && (
+          <>
+            <h2>{t("Guardian consent (under 18)")}</h2>
+            <label className="field">{t("Guardian name")}<input value={form.guardian_name} onChange={(e) => set("guardian_name", e.target.value)} maxLength={150} /></label>
+            <label className="field">{t("Guardian phone")}<input value={form.guardian_phone} onChange={(e) => set("guardian_phone", e.target.value)} maxLength={20} placeholder="+232..." /></label>
+            <label className="check-field"><input type="checkbox" checked={form.guardian_consent} onChange={(e) => set("guardian_consent", e.target.checked)} /><span>{t("Guardian consent was given on the paper form.")}</span></label>
+          </>
+        )}
+        <label className="field">{t("Passport-style photograph (required)")}
+          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhoto(f, "member"); }} />
+          <small>{memberPhoto ? t("Photograph ready.") : t("Required. We compress it before upload.")}</small>
         </label>
-        <label className="field">
-          {t("Paper photograph (optional)")}
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            disabled={busy}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void upload(f);
-            }}
-          />
+        <label className="field">{t("Signed paper form photo (required)")}
+          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhoto(f, "paper"); }} />
+          <small>{paperPhoto ? t("Paper form photo ready.") : t("Required. Upload a clear photo of the signed form.")}</small>
         </label>
         <div className="card-actions">
-          <button className="button" type="submit" disabled={busy}>
-            {t("Submit paper form")}
-          </button>
-          <Link to="/admin" className="subtle-button">
-            {t("Back to administration")}
-          </Link>
+          <button className="button" type="submit" disabled={busy}>{t(busy ? "Saving..." : "Submit paper form")}</button>
+          <Link to="/admin" className="subtle-button">{t("Back to administration")}</Link>
         </div>
       </form>
     </main>

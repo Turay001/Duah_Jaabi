@@ -23,12 +23,11 @@ export function AdminRoleManagement({ chapters }: { chapters: { id: string; name
   const [message, setMessage] = useState("");
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (grant: boolean) =>
+    mutationFn: () =>
       callRpc("set_user_role", {
-        target_id: userId.trim(),
-        role,
-        chapter_id: role === "super_admin" || role === "member" ? null : chapterId || null,
-        grant,
+        target_user: userId.trim(),
+        new_role: role,
+        cid: role === "district_admin" ? chapterId || null : null,
       }),
     onSuccess: (res) => {
       setMessage(res.error ? res.error.message : t("Saved."));
@@ -77,17 +76,10 @@ export function AdminRoleManagement({ chapters }: { chapters: { id: string; name
       <div className="card-actions">
         <button
           className="button"
-          disabled={mutation.isPending || !userId.trim()}
-          onClick={() => mutation.mutate(true)}
+          disabled={mutation.isPending || !userId.trim() || (role === "district_admin" && !chapterId)}
+          onClick={() => mutation.mutate()}
         >
-          {t("Grant role")}
-        </button>
-        <button
-          className="subtle-button"
-          disabled={mutation.isPending || !userId.trim()}
-          onClick={() => mutation.mutate(false)}
-        >
-          {t("Revoke role")}
+          {t("Save role")}
         </button>
       </div>
       {message && <p className="notice">{message}</p>}
@@ -97,6 +89,7 @@ export function AdminRoleManagement({ chapters }: { chapters: { id: string; name
 
 export function AdminDeletionProcessing() {
   const [message, setMessage] = useState("");
+  const [pendingId, setPendingId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const requests = useQuery({
     queryKey: ["deletion-requests"],
@@ -110,9 +103,11 @@ export function AdminDeletionProcessing() {
     },
   });
   const mutation = useMutation({
-    mutationFn: (memberId: string) => callRpc("process_deletion_request", { member_id: memberId }),
+    mutationFn: (memberId: string) =>
+      callRpc("process_deletion_request", { target_member: memberId }),
     onSuccess: (res) => {
       setMessage(res.error ? res.error.message : t("Saved."));
+      setPendingId(null);
       void queryClient.invalidateQueries({ queryKey: ["deletion-requests"] });
       void queryClient.invalidateQueries({ queryKey: ["admin-members"] });
     },
@@ -131,16 +126,25 @@ export function AdminDeletionProcessing() {
             <div>
               <p>{r.member_id}</p>
             </div>
-            <button
-              className="subtle-button"
-              disabled={mutation.isPending}
-              onClick={() => {
-                if (confirm(t("Permanently delete this member's data?")))
-                  mutation.mutate(r.member_id);
-              }}
-            >
-              {t("Process deletion")}
-            </button>
+            {pendingId === r.id ? (
+              <div className="card-actions">
+                <span>{t("Permanently delete this member's data?")}</span>
+                <button
+                  className="subtle-button danger"
+                  disabled={mutation.isPending}
+                  onClick={() => mutation.mutate(r.member_id)}
+                >
+                  {t("Yes, delete")}
+                </button>
+                <button className="subtle-button" onClick={() => setPendingId(null)}>
+                  {t("Cancel")}
+                </button>
+              </div>
+            ) : (
+              <button className="subtle-button" onClick={() => setPendingId(r.id)}>
+                {t("Process deletion")}
+              </button>
+            )}
           </div>
         ))
       )}

@@ -92,6 +92,7 @@ function Dashboard() {
   const deleteFn = useServerFn(requestDeletion);
   const [qr, setQr] = useState("");
   const [message, setMessage] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [online, setOnline] = useState(true);
   const [snapshot, setSnapshot] = useState<OfflineCard | null>(null);
 
@@ -349,22 +350,25 @@ function Dashboard() {
             >
               {t("Download my data")}
             </button>
-            <button
-              className="subtle-button"
-              disabled={deletion.isPending}
-              onClick={() => {
-                if (
-                  confirm(
-                    t(
-                      "Request deletion of your membership data? Administrators will review your request.",
-                    ),
-                  )
-                )
-                  deletion.mutate();
-              }}
-            >
-              {t("Request deletion")}
-            </button>
+            {confirmDelete ? (
+              <span className="card-actions">
+                <span>{t("Request deletion of your membership data?")}</span>
+                <button
+                  className="subtle-button danger"
+                  disabled={deletion.isPending}
+                  onClick={() => deletion.mutate()}
+                >
+                  {t("Yes, request deletion")}
+                </button>
+                <button className="subtle-button" onClick={() => setConfirmDelete(false)}>
+                  {t("Cancel")}
+                </button>
+              </span>
+            ) : (
+              <button className="subtle-button" disabled={deletion.isPending} onClick={() => setConfirmDelete(true)}>
+                {t("Request deletion")}
+              </button>
+            )}
           </div>
           {message && (
             <div className="notice" role="status">

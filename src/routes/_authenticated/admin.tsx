@@ -22,7 +22,6 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 function AdminWalkInLink() {
-  if (!features.walkInEnrollment) return null;
   return (
     <p>
       <Link to="/admin/walk-in" className="subtle-button">
@@ -142,6 +141,12 @@ function MfaGate({ onDone }: { onDone: () => void }) {
   );
 }
 
+type DialogState =
+  | { kind: "reject" | "revoke" | "suspend" | "reinstate"; memberId: string; name: string }
+  | { kind: "fee"; memberId: string; name: string }
+  | { kind: "chapter"; id: string; name: string; branch_code: string }
+  | null;
+
 function Admin() {
   const [page, setPage] = useState(0);
   const { data, isLoading, isError, refetch } = useQuery(adminOptions(page));
@@ -151,11 +156,20 @@ function Admin() {
     fee = useServerFn(recordFee),
     chapterFn = useServerFn(updateChapter);
   const [notice, setNotice] = useState("");
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [reasonText, setReasonText] = useState("");
+  const [feeAmount, setFeeAmount] = useState("");
+  const [feeReceipt, setFeeReceipt] = useState("");
+  const [chapterCode, setChapterCode] = useState("");
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-members"] });
   const run = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
     onSuccess: () => {
       setNotice("Saved.");
+      setDialog(null);
+      setReasonText("");
+      setFeeAmount("");
+      setFeeReceipt("");
       void refresh();
     },
     onError: (e) => setNotice(e instanceof Error ? e.message : "Action failed."),
@@ -195,8 +209,9 @@ function Admin() {
   const pending = data.members.filter((m) => m.status === "PENDING");
   const others = data.members.filter((m) => m.status !== "PENDING");
 
-  function reason(label: string) {
-    return (prompt(t(label)) ?? "").trim();
+  function openReason(kind: "reject" | "revoke" | "suspend" | "reinstate", memberId: string, name: string) {
+    setReasonText("");
+    setDialog({ kind, memberId, name });
   }
 
   return (
@@ -280,13 +295,7 @@ function Admin() {
               <button
                 className="subtle-button"
                 disabled={run.isPending}
-                onClick={() => {
-                  const r = reason("Reason for rejection (shown to the member):");
-                  if (r.length >= 3)
-                    run.mutate(() =>
-                      act({ data: { memberId: m.id, action: "reject", reason: r } }),
-                    );
-                }}
+                onClick={() => openReason("reject", m.id, m.full_name)}
               >
                 {t("Reject")}
               </button>
@@ -317,12 +326,9 @@ function Admin() {
                     className="subtle-button"
                     disabled={run.isPending}
                     onClick={() => {
-                      const raw = prompt(t("Fee amount received (SLE):"));
-                      const receipt =
-                        raw === null ? "" : (prompt(t("Receipt number:")) ?? "").trim();
-                      const amount = Number(raw);
-                      if (receipt && Number.isFinite(amount) && amount >= 0)
-                        run.mutate(() => fee({ data: { memberId: m.id, amount, receipt } }));
+                      setFeeAmount("");
+                      setFeeReceipt("");
+                      setDialog({ kind: "fee", memberId: m.id, name: m.full_name });
                     }}
                   >
                     {t("Record fee")}
@@ -332,18 +338,7 @@ function Admin() {
                   <button
                     className="subtle-button"
                     disabled={run.isPending}
-                    onClick={() => {
-                      if (confirm(t("Revoke this membership card?")))
-                        run.mutate(() =>
-                          act({
-                            data: {
-                              memberId: m.id,
-                              action: "revoke",
-                              reason: reason("Reason for revoking:"),
-                            },
-                          }),
-                        );
-                    }}
+                    onClick={() => openReason("revoke", m.id, m.full_name)}
                   >
                     {t("Revoke card")}
                   </button>
@@ -353,22 +348,13 @@ function Admin() {
                     <button
                       className="subtle-button"
                       disabled={run.isPending}
-                      onClick={() => {
-                        const suspending = m.status === "APPROVED";
-                        const r = reason(
-                          suspending ? "Reason for suspending:" : "Reason for reinstating:",
-                        );
-                        if (r.length >= 3)
-                          run.mutate(() =>
-                            act({
-                              data: {
-                                memberId: m.id,
-                                action: suspending ? "suspend" : "reinstate",
-                                reason: r,
-                              },
-                            }),
-                          );
-                      }}
+                      onClick={() =>
+                        openReason(
+                          m.status === "APPROVED" ? "suspend" : "reinstate",
+                          m.id,
+                          m.full_name,
+                        )
+                      }
                     >
                       {t(m.status === "APPROVED" ? "Suspend member" : "Reinstate member")}
                     </button>
@@ -413,16 +399,8 @@ function Admin() {
                   className="subtle-button"
                   disabled={run.isPending}
                   onClick={() => {
-                    const code = (
-                      prompt(
-                        t("New branch code (2–8 capital letters or digits):"),
-                        c.branch_code,
-                      ) ?? ""
-                    )
-                      .trim()
-                      .toUpperCase();
-                    if (/^[A-Z0-9]{2,8}$/.test(code) && code !== c.branch_code)
-                      run.mutate(() => chapterFn({ data: { id: c.id, branch_code: code } }));
+                    setChapterCode(c.branch_code);
+                    setDialog({ kind: "chapter", id: c.id, name: c.name, branch_code: c.branch_code });
                   }}
                 >
                   {t("Edit code")}
@@ -444,6 +422,96 @@ function Admin() {
           )}
         </section>
       </div>
+
+      {dialog && (
+        <section className="panel" style={{ marginTop: 20 }} aria-label={t("Action")}>
+          <h2>{t("Confirm action")}</h2>
+          <p>
+            <strong>{dialog.name}</strong>
+          </p>
+
+          {(dialog.kind === "reject" || dialog.kind === "revoke" || dialog.kind === "suspend" || dialog.kind === "reinstate") && (
+            <label className="field">
+              {t(
+                dialog.kind === "reject"
+                  ? "Reason for rejection (shown to the member):"
+                  : dialog.kind === "revoke"
+                    ? "Reason for revoking:"
+                    : dialog.kind === "suspend"
+                      ? "Reason for suspending:"
+                      : "Reason for reinstating:",
+              )}
+              <input value={reasonText} maxLength={500} onChange={(e) => setReasonText(e.target.value)} />
+            </label>
+          )}
+
+          {dialog.kind === "fee" && (
+            <>
+              <label className="field">
+                {t("Fee amount received (SLE):")}
+                <input inputMode="decimal" value={feeAmount} onChange={(e) => setFeeAmount(e.target.value)} />
+              </label>
+              <label className="field">
+                {t("Receipt number:")}
+                <input value={feeReceipt} maxLength={100} onChange={(e) => setFeeReceipt(e.target.value)} />
+              </label>
+            </>
+          )}
+
+          {dialog.kind === "chapter" && (
+            <label className="field">
+              {t("New branch code (2–8 capital letters or digits):")}
+              <input value={chapterCode} maxLength={8} onChange={(e) => setChapterCode(e.target.value.toUpperCase())} />
+            </label>
+          )}
+
+          <div className="card-actions">
+            <button
+              className="button"
+              disabled={run.isPending}
+              onClick={() => {
+                if (dialog.kind === "fee") {
+                  const amount = Number(feeAmount);
+                  if (!feeReceipt.trim() || !Number.isFinite(amount) || amount < 0) {
+                    setNotice("Enter a valid amount and receipt number.");
+                    return;
+                  }
+                  run.mutate(() => fee({ data: { memberId: dialog.memberId, amount, receipt: feeReceipt.trim() } }));
+                  return;
+                }
+                if (dialog.kind === "chapter") {
+                  const code = chapterCode.trim().toUpperCase();
+                  if (!/^[A-Z0-9]{2,8}$/.test(code) || code === dialog.branch_code) {
+                    setNotice("Enter a new valid branch code.");
+                    return;
+                  }
+                  run.mutate(() => chapterFn({ data: { id: dialog.id, branch_code: code } }));
+                  return;
+                }
+                const r = reasonText.trim();
+                if (r.length < 3) {
+                  setNotice("A reason of at least 3 characters is required.");
+                  return;
+                }
+                run.mutate(() =>
+                  act({
+                    data: {
+                      memberId: dialog.memberId,
+                      action: dialog.kind,
+                      reason: r,
+                    },
+                  }),
+                );
+              }}
+            >
+              {t("Save")}
+            </button>
+            <button className="subtle-button" type="button" onClick={() => setDialog(null)}>
+              {t("Cancel")}
+            </button>
+          </div>
+        </section>
+      )}
     </main>
   );
 }
