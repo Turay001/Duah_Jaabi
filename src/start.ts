@@ -1,12 +1,11 @@
 import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/react-start";
 
 import { renderErrorPage } from "./lib/error-page";
-import { detectSignedIn, hasBrokeredPreview } from "@/lib/auth-presence";
-// Mirrors the generated attachSupabaseAuth client middleware, but loads the
-// Supabase SDK only when a server function is actually called so public pages
-// stay within the low-bandwidth initial-load budget.
+import { detectSignedIn } from "@/lib/auth-presence";
+// Mirrors the client bearer-token attach, but loads the Supabase SDK only when a
+// server function is actually called so public pages stay within the initial-load budget.
 const attachSupabaseAuth = createMiddleware({ type: "function" }).client(async ({ next }) => {
-  if (!detectSignedIn() && !hasBrokeredPreview()) return next();
+  if (!detectSignedIn()) return next();
   const { supabase } = await import("@/integrations/supabase/client");
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -35,12 +34,7 @@ const csrfMiddleware = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
 });
 
-// requestMiddleware runs on every request; functionMiddleware only on server functions, where
-// client sendContext is unvalidated input. Append to these arrays, never replace them.
-// Enabling Lovable Cloud adds functionMiddleware: [attachSupabaseAuth], the bearer token that
-// requireSupabaseAuth server functions need. Add it by hand only if Lovable Cloud or a
-// user-managed Supabase project is connected, no middleware here sets Authorization, and the
-// project did not intentionally replace it.
+// requestMiddleware runs on every request; functionMiddleware only on server functions.
 export const startInstance = createStart(() => ({
   functionMiddleware: [attachSupabaseAuth],
   requestMiddleware: [errorMiddleware, csrfMiddleware],

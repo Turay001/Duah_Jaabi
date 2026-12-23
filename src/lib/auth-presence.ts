@@ -7,25 +7,6 @@ export const AUTH_EVENT = "duah-jaabi:auth";
 
 const SESSION_KEY = /^sb-.+-auth-token$/;
 
-const PREVIEW_ZONES = [
-  "lovableproject.com",
-  "lovableproject-dev.com",
-  "lovable.app",
-  "gpt-eng.com",
-  "gptengineer.run",
-];
-
-/** Brokered preview sessions may live in the editor instead of localStorage. */
-export function hasBrokeredPreview(): boolean {
-  if (typeof window === "undefined") return false;
-  const host = location.hostname;
-  return (
-    PREVIEW_ZONES.some((z) => host === z || host.endsWith("." + z)) &&
-    window.parent !== null &&
-    window.parent !== window
-  );
-}
-
 export function notifyAuthChange(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(AUTH_EVENT));
 }

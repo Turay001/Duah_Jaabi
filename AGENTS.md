@@ -1,37 +1,23 @@
-<!-- LOVABLE:BEGIN -->
-> [!IMPORTANT]
-> This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
-> published git history — force pushing, or rebasing/amending/squashing commits
-> that are already pushed — as it rewrites history on Lovable's side and the
-> user will likely lose their project history.
->
-> Commits you push to the connected branch sync back to Lovable and show up in
-> the editor, so keep the branch in a working state.
+# Duah Jaabi (Milestone 1)
 
-## What Lovable manages
+## Owner decisions (supersede earlier Lovable rules)
+- This project uses **plain Supabase** (own project, Supabase CLI, SQL migrations in `supabase/migrations/`). The earlier "do not add or edit `supabase/migrations/` or `drizzle/`" and "ask Lovable to change the schema / Lovable manages secrets" rules are superseded. You own the schema and migrations.
+- Photo is required to submit a registration. Keep the database rule; the UI must explain it clearly and fail gracefully on slow networks.
+- Performance budget: Home ≤ 120 KB transferred; other routes ≤ 150 KB first load; < 70 KB compressed JS per route; LCP < 3 s on emulated Moto G4 / Fast 3G; no web fonts; WebP images. CI fails on overage.
+- Do not start Milestone 2.
 
-Rules outside this block are the project's own. Change the pieces below in
-Lovable, not by hand. With the [Lovable MCP](https://mcp.lovable.dev)
-connected, `send_message` asks Lovable to do it; otherwise ask the user to
-use the editor.
-
-- **Database.** Do not add or edit `supabase/migrations/` or `drizzle/`.
-  Ask Lovable to change the schema.
-- **Generated files.** Do not edit a file whose header says it is automatically
-  generated.
-- **AI gateway.** Keep model calls on Lovable's gateway, and keep
-  `LOVABLE_API_KEY` out of browser code.
-- **Connectors.** Lovable provides native connectors. `list_connectors` shows
-  which are enabled; `get_connector_setup_url` only returns the dashboard link. When a
-  connector is enabled, calls go through the connector gateway and need
-  `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
-  own key and store it in Secrets.
-- **Secrets.** Lovable manages them. Do not put secret values in the repo.
-<!-- LOVABLE:END -->
+## Working rules
+- Do not rewrite published git history. Commits pushed should keep the branch in a working state.
+- Small conventional commits. Format only files you touch with Prettier.
+- Do not hand-edit generated files (`src/routeTree.gen.ts`). Regenerate Supabase types with `supabase gen types`.
+- No secrets in the repo. `.env` is gitignored; `.env.example` contains names only. Never print secret values.
+- Server-only secrets (`SUPABASE_SERVICE_ROLE_KEY`, `CARD_SIGNING_KEY`, `MEMBER_ENCRYPTION_KEY`) are used only in server functions / server-only modules, never in browser bundles.
 
 ## Project architecture
-- Use TanStack Start with the existing router and Lovable Cloud clients; the owner approved this in place of SvelteKit.
-- Keep private membership information in protected Cloud tables and use database RPCs for status transitions so clients cannot approve themselves.
-- Keep roles separate from profiles and require chapter scope and AAL2 for administrative operations.
-- Use English source strings as translation keys in src/lib/i18n so future locale dictionaries need no component rewrites.
-- Generate offline support with vite-plugin-pwa and register only outside previews; clear member caches on sign-out to protect shared devices.
+- TanStack Start + TanStack Router + React 19 + TanStack Query + Tailwind 4 + shadcn/Radix, Supabase (Postgres/Auth/Storage), vite-plugin-pwa, Vitest + Playwright, bun. Target: Cloudflare (Nitro).
+- Private membership information stays in protected tables; private details (tribe/clan, family, next of kin) are AES-GCM encrypted and never shown in directories/public pages. Select explicit profile columns; never `select('*')` for admin/client views that could expose private fields.
+- Admin actions require chapter-scoped role + AAL2, enforced in RLS and RPCs. Status changes only through RPCs; no client-side self-approval.
+- RLS on every table. Audit log and consent records are append-only (triggers).
+- English source strings are translation keys in `src/lib/i18n` (`t('English text')`).
+- Offline support via Workbox; clear member caches on sign-out to protect shared devices. Verification must not show a stale ACTIVE badge offline.
+- No marketing video or promo scripts.

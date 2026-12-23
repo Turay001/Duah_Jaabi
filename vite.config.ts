@@ -1,16 +1,13 @@
-// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
-// or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
-//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
-//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
-// Never set ssr.external or resolve.external: the Worker has no runtime module resolution, so
-// the build fails. Never add compression (compressPublicAssets, vite-plugin-compression):
-// hosting already compresses at the edge.
-// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { defineConfig } from "vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import tsConfigPaths from "vite-tsconfig-paths";
+import tailwindcss from "@tailwindcss/vite";
+import { nitro } from "nitro/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import path from "node:path";
 
 function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -22,13 +19,33 @@ function sha256(path: string): string {
 const shellPrecache = ["**/*.{css,js,webp,webmanifest}"];
 const routeChunkIgnores = [
   "**/assets/{client,browser,phone-login,dashboard,admin,register,profile,verify._token,qrcode,sonner,about,privacy,terms,useMutation,files,route}-*.js",
-  "**/assets/{admin,dashboard,profile,register,verify._token}-*.js",
+  "**/assets/{admin,dashboard,profile,register,verify._token,walk-in}-*.js",
   "**/assets/{fr,kri,ff,placeholder}-*.js",
 ];
 
 export default defineConfig({
-  vite: {
-    plugins: VitePWA({
+  resolve: {
+    tsconfigPaths: true,
+  },
+  plugins: [
+    tsConfigPaths(),
+    tailwindcss(),
+    tanstackStart({
+      server: { entry: "server" },
+    }),
+    viteReact(),
+    nitro(),
+    {
+      name: "pwa-register-ssr-stub",
+      enforce: "pre",
+      resolveId(id) {
+        if (id === "virtual:pwa-register" && this.environment?.name !== "client") {
+          return path.resolve("src/test/pwa-register-stub.ts");
+        }
+        return null;
+      },
+    },
+    ...VitePWA({
       outDir: ".output/public",
       registerType: "autoUpdate",
       injectRegister: null,
@@ -63,8 +80,5 @@ export default defineConfig({
       ...plugin,
       applyToEnvironment: (env: { name: string }) => env.name === "client",
     })),
-  },
-  tanstackStart: {
-    server: { entry: "server" },
-  },
+  ],
 });

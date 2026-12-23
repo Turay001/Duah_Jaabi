@@ -1,5 +1,5 @@
-// UI switches for database capabilities requested in docs/lovable-schema-requests.md.
-// Every flag is off until Lovable applies the corresponding migration/RPC.
+// UI switches for schema/RPC capabilities tracked in docs/lovable-schema-requests.md.
+// Every flag is off until the corresponding migration is applied.
 function enabled(name: string): boolean {
   return import.meta.env?.[name] === "true";
 }

@@ -39,3 +39,12 @@ dist-ssr
 # Python bytecode from local test/perf harnesses
 __pycache__/
 *.pyc
+
+# Supabase local CLI state
+.supabase/
+
+
+# Local reference material (do not commit)
+reference-supabase-rls/
+reference-supabase-rls.zip
+

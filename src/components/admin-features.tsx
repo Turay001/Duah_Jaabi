@@ -1,4 +1,4 @@
-// UI for Lovable database capabilities requested in docs/lovable-schema-requests.md.
+// UI for schema/RPC capabilities requested in docs/lovable-schema-requests.md.
 // Everything here is gated behind feature flags that are off until migrations land.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
