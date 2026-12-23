@@ -9,7 +9,7 @@ export default defineConfig({
     environmentOptions: { jsdom: { url: "http://localhost:8080" } },
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "tests/rls/**/*.test.ts"],
   },
   resolve: {
     alias: {

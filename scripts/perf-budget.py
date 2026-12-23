@@ -32,8 +32,15 @@ ROOT = os.getcwd()
 PUBLIC = os.path.join(ROOT, ".output", "public")
 SERVER_ENTRY = os.path.join(ROOT, ".output", "server", "index.mjs")
 MAX_FIRST_LOAD = 150 * 1024
+MAX_HOME_FIRST_LOAD = 120 * 1024
 MAX_LCP_MS = 3000
 MAX_ROUTE_JS = 70 * 1024
+
+# (route, max_transferred_bytes)
+ROUTES = [
+    ("/", MAX_HOME_FIRST_LOAD),
+    ("/register", MAX_FIRST_LOAD),
+]
 
 COMPRESSIBLE = ("text/", "application/javascript", "application/json", "image/svg+xml")
 
@@ -287,16 +294,20 @@ def main():
             browser = p.chromium.launch(**launch)
             results = {}
             try:
-                for route in ("/", "/register"):
-                    print(f"\nMoto G4 / Fast 3G (4x CPU) — {route}")
+                for route, max_bytes in ROUTES:
+                    print(f"\nMoto G4 / Fast 3G (4x CPU) - {route}")
                     res = measure_page(browser, base_url, route)
+                    res["budget_bytes"] = max_bytes
                     results[route] = res
                     print(f"  transferred: {res['transferred_bytes']} B ({res['transferred_bytes'] / 1024:.1f} KB)")
                     print(f"  by type:     {json.dumps({k: v for k, v in res['by_type'].items()}, sort_keys=True)}")
                     print(f"  LCP:         {res['lcp_ms']} ms")
                     print(f"  JS chunks:   {', '.join(res['js_chunks'])}")
                     check(not res["errors"], f"{route} rendered without page errors")
-                    check(res["transferred_bytes"] < MAX_FIRST_LOAD, f"{route} first load < 150 KB")
+                    check(
+                        res["transferred_bytes"] < max_bytes,
+                        f"{route} first load < {max_bytes // 1024} KB ({res['transferred_bytes'] / 1024:.1f} KB)",
+                    )
                     check(res["lcp_ms"] < MAX_LCP_MS, f"{route} LCP < 3 s")
             finally:
                 browser.close()
