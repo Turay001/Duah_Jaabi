@@ -39,3 +39,16 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => {},
   }),
 });
+
+// Never let unit tests talk to a hosted Supabase project.
+if (process.env.SUPABASE_URL) {
+  let host: string | undefined;
+  try {
+    host = new URL(process.env.SUPABASE_URL).hostname;
+  } catch {
+    throw new Error("SUPABASE_URL is not a valid URL.");
+  }
+  if (host !== "127.0.0.1" && host !== "localhost") {
+    throw new Error("Refusing to run tests against a non-local Supabase project.");
+  }
+}
