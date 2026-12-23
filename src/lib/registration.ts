@@ -11,7 +11,7 @@ export const registrationSchema = z
     sex: z.enum(["Male", "Female"]),
     category: z.enum(["Ordinary", "Youth", "Women", "Elder"]),
     chapter_id: z.uuid("Choose your district chapter."),
-    area_zone: z.string().trim().min(1, "Enter your area or zone.").max(150),
+    area_zone: z.string().trim().max(150).optional().default(""),
     date_of_birth: z.string().max(10),
     photo_path: z.string().min(1, "Add a passport-style photograph.").max(250),
   })

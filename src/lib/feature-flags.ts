@@ -5,7 +5,6 @@ function enabled(name: string): boolean {
 }
 
 export const features = {
-  walkInEnrollment: enabled("VITE_FEATURE_WALK_IN"),
   roleManagement: enabled("VITE_FEATURE_ROLE_MANAGEMENT"),
   deletionProcessing: enabled("VITE_FEATURE_DELETION_PROCESSING"),
   suspendedStatus: enabled("VITE_FEATURE_SUSPENDED"),
