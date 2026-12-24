@@ -44,11 +44,36 @@ enable_signup = true
 enable_anonymous_sign_ins = false
 minimum_password_length = 6
 
+[auth.rate_limit]
+sms_sent = 300
+sign_in_sign_ups = 300
+token_verifications = 300
+
 [auth.sms]
-enable_signup = true
+enabled = true
 enable_confirmations = true
 template = "Your Duah Jaabi verification code is {{ .Code }}"
 max_frequency = "60s"
+
+# Local only: enables the phone provider so GoTrue accepts OTPs from test_otp below.
+# No real SMS is sent for numbers in test_otp (GoTrue short-circuits before calling the provider).
+# Production uses a real provider configured in the Supabase dashboard.
+[auth.sms.twilio]
+enabled = true
+account_sid = "local-test-only"
+message_service_sid = "local-test-only"
+auth_token = "local-test-only"
+
+[auth.mfa]
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[auth.mfa.phone]
+enroll_enabled = false
+verify_enabled = false
 
 # Local development test numbers (no real SMS is sent by Supabase local).
 # Use OTP 123456 for these numbers.
@@ -59,6 +84,7 @@ max_frequency = "60s"
 "+23277000001" = "123456"
 "+23277000002" = "123456"
 "+23278000001" = "123456"
+"+23274260405" = "123456"
 
 [edge_runtime]
 enabled = false

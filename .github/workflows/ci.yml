@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 on:
   push:
@@ -19,42 +19,77 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
       - name: Install dependencies
         run: |
           bun install --frozen-lockfile
           python -m pip install --quiet playwright
           python -m playwright install --with-deps chromium
 
-      - name: Create local dev environment
-        run: |
-          cp .env.example .env
-          sed -i 's|^VITE_SUPABASE_URL=.*|VITE_SUPABASE_URL=http://127.0.0.1:54321|' .env
-          sed -i 's|^SUPABASE_URL=.*|SUPABASE_URL=http://127.0.0.1:54321|' .env
-          sed -i 's|^VITE_SUPABASE_PUBLISHABLE_KEY=.*|VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_local_dev|' .env
-          sed -i 's|^SUPABASE_PUBLISHABLE_KEY=.*|SUPABASE_PUBLISHABLE_KEY=sb_publishable_local_dev|' .env
-          sed -i 's|^SUPABASE_SERVICE_ROLE_KEY=.*|SUPABASE_SERVICE_ROLE_KEY=sb_secret_local_dev|' .env
-          sed -i "s|^CARD_SIGNING_KEY=.*|CARD_SIGNING_KEY=$(openssl rand -hex 32)|" .env
-          sed -i "s|^MEMBER_ENCRYPTION_KEY=.*|MEMBER_ENCRYPTION_KEY=$(openssl rand -hex 32)|" .env
+      - name: Start local Supabase
+        run: supabase start
 
-      - name: Typecheck, unit tests, build
+      - name: Configure local environment
+        run: |
+          STATUS=$(supabase status -o json)
+          API_URL=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['API_URL'])")
+          ANON_KEY=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['ANON_KEY'])")
+          SERVICE_ROLE_KEY=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['SERVICE_ROLE_KEY'])")
+          JWT_SECRET=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['JWT_SECRET'])")
+          CARD_SIGNING_KEY=$(openssl rand -hex 32)
+          MEMBER_ENCRYPTION_KEY=$(openssl rand -hex 32)
+          cat > .env <<EOF
+          VITE_SUPABASE_URL=$API_URL
+          VITE_SUPABASE_PUBLISHABLE_KEY=$ANON_KEY
+          SUPABASE_URL=$API_URL
+          SUPABASE_PUBLISHABLE_KEY=$ANON_KEY
+          SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY
+          SUPABASE_JWT_SECRET=$JWT_SECRET
+          CARD_SIGNING_KEY=$CARD_SIGNING_KEY
+          MEMBER_ENCRYPTION_KEY=$MEMBER_ENCRYPTION_KEY
+          VITE_FEATURE_ROLE_MANAGEMENT=true
+          VITE_FEATURE_DELETION_PROCESSING=true
+          VITE_FEATURE_SUSPENDED=true
+          EOF
+          cp .env .env.local
+          echo "SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
+          echo "SUPABASE_PUBLISHABLE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY" >> "$GITHUB_ENV"
+          echo "SUPABASE_JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"
+          echo "CARD_SIGNING_KEY=$CARD_SIGNING_KEY" >> "$GITHUB_ENV"
+          echo "MEMBER_ENCRYPTION_KEY=$MEMBER_ENCRYPTION_KEY" >> "$GITHUB_ENV"
+
+      - name: Reset database and seed
+        run: |
+          supabase db reset --yes
+          node scripts/seed.mjs
+
+      - name: Typecheck and unit tests
         run: |
           bunx tsc --noEmit
           bun run test
-          bun run build
+
+      - name: RLS access-rule suite (real local Supabase)
+        run: bun run test:rls
+
+      - name: Build
+        run: bun run build
 
       - name: Performance budget (Moto G4 / Fast 3G)
         run: python scripts/perf-budget.py
 
-      - name: Start local Supabase harness and app
+      - name: Start app for E2E
         run: |
-          bun tests/e2e/mock-supabase.ts > /tmp/mock-supabase.log 2>&1 &
           bun run dev > /tmp/app.log 2>&1 &
           for i in $(seq 1 60); do
-            if curl -sf http://127.0.0.1:54321/health >/dev/null && curl -sf http://127.0.0.1:8080/ >/dev/null; then exit 0; fi
+            if curl -sf http://127.0.0.1:8080/ >/dev/null; then exit 0; fi
             sleep 2
           done
-          cat /tmp/mock-supabase.log /tmp/app.log
+          cat /tmp/app.log
           exit 1
 
-      - name: Playwright smoke test
-        run: python tests/e2e/smoke.py
+      - name: Playwright local DB E2E (360px)
+        run: python tests/e2e/local_flow.py

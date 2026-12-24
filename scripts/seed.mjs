@@ -26,7 +26,9 @@ try {
   process.exit(1);
 }
 if (host !== "127.0.0.1" && host !== "localhost") {
-  console.error("Refusing to seed a non-local Supabase project. Seed is for local development only.");
+  console.error(
+    "Refusing to seed a non-local Supabase project. Seed is for local development only.",
+  );
   process.exit(1);
 }
 
@@ -113,16 +115,26 @@ async function main() {
   });
   if (pErr) throw pErr;
 
+  const year = new Date().getFullYear();
+  const { error: seqErr } = await supabase.from("card_sequences").upsert({
+    chapter_id: waU.id,
+    year,
+    next_number: 2,
+  });
+  if (seqErr) throw seqErr;
+
   const { error: cErr } = await supabase.from("membership_cards").upsert({
     id: crypto.randomUUID(),
     member_id: memberId,
-    membership_id: "DJ-WAU-26-0001",
+    membership_id: `DJ-WAU-${String(year).slice(-2)}-0001`,
     token_hash: tokenHash,
   });
   if (cErr && !String(cErr.message).includes("duplicate")) throw cErr;
 
   console.log("Seed complete.");
-  console.log("Demo accounts: superadmin@example.com / districtadmin@example.com / member@example.com");
+  console.log(
+    "Demo accounts: superadmin@example.com / districtadmin@example.com / member@example.com",
+  );
   console.log("Local test phone OTP code (config.toml): 123456");
   console.log("NOTE: card token was generated locally for seed only and not printed.");
 }
