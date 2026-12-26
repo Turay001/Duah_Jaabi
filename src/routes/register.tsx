@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { pageHead } from "@/lib/config";
 import { t } from "@/lib/i18n";
+import { authMode } from "@/lib/auth-mode";
 import { PhoneFields } from "@/components/phone-login";
 import { PageError, PageNotFound, PageLoading } from "@/components/route-feedback";
 import { useMemberSession } from "@/components/member-session";
@@ -72,7 +73,7 @@ function Register() {
           {t("STEP")} {current} {t("OF")} 4 ·{" "}
           {t(
             [
-              "Verify your phone",
+              authMode === "password" ? "Create your account" : "Verify your phone",
               "Your essential details",
               "Declaration & consent",
               "Your next chapter",
@@ -83,10 +84,12 @@ function Register() {
           <p>{t("Checking your membership…")}</p>
         ) : current === 1 ? (
           <>
-            <h2>{t("Let’s make a connection")}</h2>
+            <h2>{t(authMode === "password" ? "Create your account" : "Let’s make a connection")}</h2>
             <p>
               {t(
-                "Verify your phone number to begin. We’ll send you a secure code by text message.",
+                authMode === "password"
+                  ? "Enter your phone number and create a password. Your number is not verified by SMS in this mode; your chapter will confirm it during approval."
+                  : "Verify your phone number to begin. We’ll send you a secure code by text message.",
               )}
             </p>
             <PhoneFields

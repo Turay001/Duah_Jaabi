@@ -393,6 +393,16 @@ export const KEYS = [
   "terms of membership",
   "verified",
   "verified members",
+  "Password strength",
+  "Use at least 8 characters.",
+  "Confirm password",
+  "Contact checked",
+  "Contact not checked",
+  "Contact check note (call/message confirmation)",
+  "Mark contact checked",
+  "Reset password",
+  "Temporary password (show this once, then give it to the member):",
+  "The member must change it after signing in. This password is not stored in plain text and will not be shown again.",
   "© 2026 Duah Jaabi. All rights reserved.",
 ] as const;
 

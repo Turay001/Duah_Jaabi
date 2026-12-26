@@ -6,6 +6,7 @@ import { pageHead } from "@/lib/config";
 import { t } from "@/lib/i18n";
 import { adminOptions } from "@/lib/member.queries";
 import { approveMember, adminAction, recordFee, updateChapter } from "@/lib/member-api.functions";
+import { markContactChecked, resetMemberPassword } from "@/lib/auth-api.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { PageError, PageNotFound } from "@/components/route-feedback";
 import { AdminDeletionProcessing, AdminRoleManagement } from "@/components/admin-features";
@@ -141,7 +142,7 @@ function MfaGate({ onDone }: { onDone: () => void }) {
 }
 
 type DialogState =
-  | { kind: "reject" | "revoke" | "suspend" | "reinstate"; memberId: string; name: string }
+  | { kind: "reject" | "revoke" | "suspend" | "reinstate" | "resetpw"; memberId: string; name: string }
   | { kind: "fee"; memberId: string; name: string }
   | { kind: "chapter"; id: string; name: string; branch_code: string }
   | null;
@@ -153,13 +154,17 @@ function Admin() {
   const approve = useServerFn(approveMember),
     act = useServerFn(adminAction),
     fee = useServerFn(recordFee),
-    chapterFn = useServerFn(updateChapter);
+    chapterFn = useServerFn(updateChapter),
+    markChecked = useServerFn(markContactChecked),
+    resetPw = useServerFn(resetMemberPassword);
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<DialogState>(null);
   const [reasonText, setReasonText] = useState("");
   const [feeAmount, setFeeAmount] = useState("");
   const [feeReceipt, setFeeReceipt] = useState("");
   const [chapterCode, setChapterCode] = useState("");
+  const [contactNote, setContactNote] = useState<Record<string, string>>({});
+  const [tempPasswordShown, setTempPasswordShown] = useState("");
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-members"] });
   const run = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
@@ -275,19 +280,53 @@ function Admin() {
           {t("Approval queue")} ({pending.length})
         </h2>
         {pending.length === 0 && <p>{t("Nothing waiting for review.")}</p>}
-        {pending.map((m) => (
+        {pending.map((m: any) => (
           <div className="admin-row" key={m.id}>
             <div>
               <h3>{m.full_name}</h3>
               <p>
                 {m.chapters?.name} · {m.category} · {m.sex} · {m.phone} · {m.area_zone}
               </p>
+              <p>
+                {m.contact_checked_at ? t("Contact checked") : t("Contact not checked")}
+              </p>
+              {!m.contact_checked_at && (
+                <label className="field">
+                  {t("Contact check note (call/message confirmation)")}
+                  <input
+                    value={contactNote[m.id] ?? ""}
+                    maxLength={500}
+                    onChange={(e) => setContactNote((s) => ({ ...s, [m.id]: e.target.value }))}
+                  />
+                </label>
+              )}
             </div>
             <div className="admin-row-actions">
+              {!m.contact_checked_at && (
+                <button
+                  className="subtle-button"
+                  disabled={run.isPending}
+                  onClick={() => {
+                    const note = (contactNote[m.id] ?? "").trim();
+                    if (note.length < 3) { setNotice("A contact-check note of at least 3 characters is required."); return; }
+                    run.mutate(() => markChecked({ data: { memberId: m.id, note } }));
+                  }}
+                >
+                  {t("Mark contact checked")}
+                </button>
+              )}
               <button
                 className="button"
                 disabled={run.isPending}
-                onClick={() => run.mutate(() => approve({ data: { memberId: m.id } }))}
+                onClick={() => {
+                  if (!m.contact_checked_at) {
+                    const note = (contactNote[m.id] ?? "").trim();
+                    if (note.length < 3) { setNotice("Contact check is required before approval, or enter an override reason (min 3 characters)."); return; }
+                    run.mutate(() => approve({ data: { memberId: m.id, overrideReason: note } }));
+                    return;
+                  }
+                  run.mutate(() => approve({ data: { memberId: m.id, overrideReason: "" } }));
+                }}
               >
                 {t("Approve")}
               </button>
@@ -357,6 +396,13 @@ function Admin() {
                     {t(m.status === "APPROVED" ? "Suspend member" : "Reinstate member")}
                   </button>
                 )}
+                <button
+                  className="subtle-button"
+                  disabled={run.isPending}
+                  onClick={() => { setReasonText(""); setTempPasswordShown(""); setDialog({ kind: "resetpw", memberId: m.id, name: m.full_name }); }}
+                >
+                  {t("Reset password")}
+                </button>
               </div>
             </div>
           );
@@ -428,7 +474,7 @@ function Admin() {
             <strong>{dialog.name}</strong>
           </p>
 
-          {(dialog.kind === "reject" || dialog.kind === "revoke" || dialog.kind === "suspend" || dialog.kind === "reinstate") && (
+          {(dialog.kind === "reject" || dialog.kind === "revoke" || dialog.kind === "suspend" || dialog.kind === "reinstate" || dialog.kind === "resetpw") && (
             <label className="field">
               {t(
                 dialog.kind === "reject"
@@ -437,10 +483,19 @@ function Admin() {
                     ? "Reason for revoking:"
                     : dialog.kind === "suspend"
                       ? "Reason for suspending:"
-                      : "Reason for reinstating:",
+                      : dialog.kind === "reinstate"
+                        ? "Reason for reinstating:"
+                        : "Reason for password reset (audit log):",
               )}
               <input value={reasonText} maxLength={500} onChange={(e) => setReasonText(e.target.value)} />
             </label>
+          )}
+          {dialog.kind === "resetpw" && tempPasswordShown && (
+            <div className="notice" role="status">
+              <p><strong>{t("Temporary password (show this once, then give it to the member):")}</strong></p>
+              <p><code>{tempPasswordShown}</code></p>
+              <p>{t("The member must change it after signing in. This password is not stored in plain text and will not be shown again.")}</p>
+            </div>
           )}
 
           {dialog.kind === "fee" && (
@@ -489,6 +544,18 @@ function Admin() {
                 const r = reasonText.trim();
                 if (r.length < 3) {
                   setNotice("A reason of at least 3 characters is required.");
+                  return;
+                }
+                if (dialog.kind === "resetpw") {
+                  void (async () => {
+                    try {
+                      const res = await resetPw({ data: { memberId: dialog.memberId, reason: r } }) as any;
+                      setTempPasswordShown(res.tempPassword);
+                      setNotice("Temporary password created. Give it to the member.");
+                    } catch (e) {
+                      setNotice(e instanceof Error ? e.message : "Action failed.");
+                    }
+                  })();
                   return;
                 }
                 run.mutate(() =>

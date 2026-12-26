@@ -426,6 +426,20 @@ describe('access rules (real local Supabase)', () => {
       expect((await c.rpc('process_deletion_request', { target_member: userA })).error).not.toBeNull();
     });
 
+    it('contact check and password reset RPCs require AAL2 and chapter scope', async () => {
+      const noAal = userClient(jwt(adminA, 'authenticated', { aal: 'aal1' }));
+      expect((await noAal.rpc('mark_contact_checked', { mid: userB, note: 'Called number' } as any)).error).not.toBeNull();
+      expect((await noAal.rpc('log_admin_password_reset', { target_member: userB, note: 'Reset' } as any)).error).not.toBeNull();
+
+      const otherChapter = userClient(adminAal2);
+      expect((await otherChapter.rpc('mark_contact_checked', { mid: userB, note: 'Called number' } as any)).error).not.toBeNull();
+      expect((await otherChapter.rpc('log_admin_password_reset', { target_member: userB, note: 'Reset' } as any)).error).not.toBeNull();
+
+      const member = userClient(memberAToken);
+      expect((await member.rpc('mark_contact_checked', { mid: userA, note: 'x' } as any)).error).not.toBeNull();
+      expect((await member.rpc('log_admin_password_reset', { target_member: userA, note: 'x' } as any)).error).not.toBeNull();
+    });
+
     it('a super admin with AAL2 can manage roles and process deletion, clearing new fields', async () => {
       const c = userClient(superAal2);
       expect((await c.rpc('set_user_role', { target_user: userB, new_role: 'mentor' })).error).toBeNull();
@@ -563,7 +577,7 @@ describe('source-level privacy rules', () => {
         expect(query, `unscoped select('*') on profiles`).toMatch(/\.eq\('id',\s*context\.userId\)/);
       }
     }
-    expect(serverFn).toContain("select('id,full_name,phone,sex,category,status,rejection_reason,chapter_id,area_zone,paper_form_no,created_at,chapters(name),membership_cards(id,membership_id,revoked_at)')");
+    expect(serverFn).toContain("select('id,full_name,phone,sex,category,status,rejection_reason,chapter_id,area_zone,paper_form_no,contact_checked_at,contact_check_note,password_change_required,created_at,chapters(name),membership_cards(id,membership_id,revoked_at)')");
   });
 
   it('does not expose private fields in the public verify server function', () => {
