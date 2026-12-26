@@ -2,7 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { registrationSchema, consentSchema, consentError } from "./registration";
+import {
+  registrationSchema,
+  registrationDraftSchema,
+  consentSchema,
+  consentError,
+} from "./registration";
 export const getChapters = createServerFn({ method: "GET" }).handler(async () => {
   const { publicClient } = await import("./membership.server");
   const { data, error } = await publicClient().from("chapters").select("*").order("name");
@@ -27,7 +32,11 @@ export const saveRegistration = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) =>
     z
-      .object({ details: registrationSchema, consent: consentSchema, submit: z.boolean() })
+      .object({
+        details: z.union([registrationSchema, registrationDraftSchema]),
+        consent: consentSchema,
+        submit: z.boolean(),
+      })
       .parse(input),
   )
   .handler(async ({ data, context }) => {

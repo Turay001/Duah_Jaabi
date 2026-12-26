@@ -5,32 +5,49 @@ export const phoneSchema = z
   .string()
   .trim()
   .regex(phonePattern, "Enter a phone number with its country code.");
+const coreShape = {
+  full_name: z.string().trim().min(2, "Enter your full name.").max(150),
+  sex: z.enum(["Male", "Female"]),
+  category: z.enum(["Ordinary", "Youth", "Women", "Elder"]),
+  chapter_id: z.uuid("Choose your district chapter."),
+  area_zone: z.string().trim().max(150).optional().default(""),
+  date_of_birth: z.string().max(10),
+  photo_path: z.string().max(250),
+};
+
+const dobCheck = (v: { date_of_birth: string }, ctx: z.RefinementCtx) => {
+  if (v.date_of_birth) {
+    const d = new Date(v.date_of_birth);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(v.date_of_birth) ||
+      isNaN(d.getTime()) ||
+      v.date_of_birth > new Date().toISOString().slice(0, 10) ||
+      v.date_of_birth < "1900-01-01"
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["date_of_birth"],
+        message: "Enter a valid date of birth.",
+      });
+  }
+};
+
+/** Allows saving a section before all required fields or the photo are filled in. */
+export const registrationDraftSchema = z
+  .object({
+    ...coreShape,
+    full_name: z.string().trim().max(150),
+    sex: z.string().max(10),
+    chapter_id: z.string().max(40),
+  })
+  .superRefine(dobCheck);
+
 export const registrationSchema = z
   .object({
-    full_name: z.string().trim().min(2, "Enter your full name.").max(150),
-    sex: z.enum(["Male", "Female"]),
-    category: z.enum(["Ordinary", "Youth", "Women", "Elder"]),
-    chapter_id: z.uuid("Choose your district chapter."),
-    area_zone: z.string().trim().max(150).optional().default(""),
-    date_of_birth: z.string().max(10),
+    ...coreShape,
     photo_path: z.string().min(1, "Add a passport-style photograph.").max(250),
   })
-  .superRefine((v, ctx) => {
-    if (v.date_of_birth) {
-      const d = new Date(v.date_of_birth);
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(v.date_of_birth) ||
-        isNaN(d.getTime()) ||
-        v.date_of_birth > new Date().toISOString().slice(0, 10) ||
-        v.date_of_birth < "1900-01-01"
-      )
-        ctx.addIssue({
-          code: "custom",
-          path: ["date_of_birth"],
-          message: "Enter a valid date of birth.",
-        });
-    }
-  });
+  .superRefine(dobCheck);
 export const consentSchema = z.object({
   terms: z.boolean(),
   privacy: z.boolean(),
@@ -40,7 +57,7 @@ export const consentSchema = z.object({
   guardian_consent: z.boolean(),
 });
 export function consentError(
-  data: z.infer<typeof registrationSchema>,
+  data: { full_name: string; date_of_birth: string },
   consent: z.infer<typeof consentSchema>,
 ) {
   if (!consent.terms || !consent.privacy) return "Please accept the terms and privacy policy.";

@@ -74,8 +74,8 @@ function Register() {
           {t(
             [
               authMode === "password" ? "Create your account" : "Verify your phone",
-              "Your essential details",
-              "Declaration & consent",
+              "Membership form (A–F)",
+              "Photo & declaration (G)",
               "Your next chapter",
             ][current - 1] ?? "Registration",
           )}

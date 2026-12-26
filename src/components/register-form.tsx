@@ -5,11 +5,36 @@ import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { declaration } from "@/lib/config";
 import { t } from "@/lib/i18n";
-import { FormSelect } from "@/components/form-select";
 import { useMemberSession } from "@/components/member-session";
-import { chapterOptions, draftOptions } from "@/lib/member.queries";
+import { chapterOptions, draftOptions, dashboardOptions } from "@/lib/member.queries";
 import { emptyRegistration, isMinor } from "@/lib/registration-core";
-import { saveRegistration } from "@/lib/member-api.functions";
+import { saveRegistration, saveOptionalProfile } from "@/lib/member-api.functions";
+import { PaperForm } from "@/components/paper-form";
+import {
+  emptyOptional,
+  optionalFromProfile,
+  multiValue,
+  type CoreFields,
+  type OptionalFields,
+  type SectionId,
+} from "@/lib/paper-form-core";
+
+type Draft = {
+  full_name?: string | null;
+  sex?: string | null;
+  category?: string | null;
+  chapter_id?: string | null;
+  area_zone?: string | null;
+  date_of_birth?: string | null;
+  photo_path?: string | null;
+  status?: string | null;
+  rejection_reason?: string | null;
+  phone?: string | null;
+};
+type Dashboard = {
+  profile?: Record<string, unknown> & { phone?: string | null };
+  privateFields?: Record<string, string> | null;
+};
 
 /** Steps 2-4 load only after phone verification, keeping the phone screen lean. */
 export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
@@ -17,7 +42,9 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
   const { data: chapters } = useSuspenseQuery(chapterOptions);
   const { signedIn } = useMemberSession();
   const draft = useQuery({ ...draftOptions, enabled: signedIn });
-  const [details, setDetails] = useState(emptyRegistration);
+  const dashboard = useQuery({ ...dashboardOptions, enabled: signedIn });
+  const [details, setDetails] = useState<CoreFields>(emptyRegistration as CoreFields);
+  const [optional, setOptional] = useState<OptionalFields>(emptyOptional);
   const [consent, setConsent] = useState({
     terms: false,
     privacy: false,
@@ -29,17 +56,20 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingSection, setSavingSection] = useState<SectionId | null>(null);
+  const [lastSavedSection, setLastSavedSection] = useState<SectionId | null>(null);
   const [photoUrl, setPhotoUrl] = useState("");
   const queryClient = useQueryClient();
   const save = useServerFn(saveRegistration);
+  const saveOptional = useServerFn(saveOptionalProfile);
 
   useEffect(() => {
     if (draft.data) {
-      const p = draft.data;
+      const p = draft.data as Draft;
       setDetails({
-        full_name: p.full_name,
-        sex: p.sex ?? "",
-        category: p.category,
+        full_name: p.full_name ?? "",
+        sex: (p.sex ?? "") as CoreFields["sex"],
+        category: (p.category ?? "Ordinary") as CoreFields["category"],
         chapter_id: p.chapter_id ?? "",
         area_zone: p.area_zone ?? "",
         date_of_birth: p.date_of_birth ?? "",
@@ -48,8 +78,15 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
     }
   }, [draft.data]);
 
-  const set = (key: keyof typeof details, value: string) =>
-    setDetails((d) => ({ ...d, [key]: value }));
+  useEffect(() => {
+    if (dashboard.data) {
+      const d = dashboard.data as Dashboard;
+      setOptional(optionalFromProfile(d.profile ?? null, d.privateFields ?? null));
+    }
+  }, [dashboard.data]);
+
+  const setCore = (patch: Partial<CoreFields>) => setDetails((d) => ({ ...d, ...patch }));
+  const setOpt = (patch: Partial<OptionalFields>) => setOptional((o) => ({ ...o, ...patch }));
 
   async function upload(file: File) {
     if (!signedIn) return;
@@ -68,7 +105,7 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
         .from("member-photos")
         .upload(path, blob, { contentType: "image/webp" });
       if (e) throw new Error("Your photograph could not be uploaded. Please try again.");
-      set("photo_path", path);
+      setCore({ photo_path: path });
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       setPhotoUrl(URL.createObjectURL(blob));
     } catch (e) {
@@ -78,7 +115,59 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
     }
   }
 
-  async function next(submit: boolean) {
+  async function persistSection(section: SectionId) {
+    setSavingSection(section);
+    setError("");
+    try {
+      const { registrationDraftSchema } = await import("@/lib/registration");
+      const parsed = registrationDraftSchema.safeParse(details);
+      if (!parsed.success) {
+        // Save what we can; required fields are enforced on final submit.
+        // Still allow partial draft save by sending trimmed values.
+      }
+      await save({
+        data: {
+          details,
+          consent: {
+            terms: false,
+            privacy: false,
+            typed_name: "Draft signature",
+            guardian_name: "",
+            guardian_phone: "",
+            guardian_consent: false,
+          },
+          submit: false,
+        },
+      } as never);
+      await saveOptional({
+        data: {
+          ...optional,
+          languages: multiValue(optional.languages, optional.languages_other).join(", "),
+          serve_areas: multiValue(optional.serve_areas, optional.serve_areas_other).join(", "),
+        },
+      } as never);
+      await queryClient.invalidateQueries({ queryKey: ["my-draft"] });
+      setLastSavedSection(section);
+    } finally {
+      setSavingSection(null);
+    }
+  }
+
+  async function saveAndContinue() {
+    setError("");
+    setSaving(true);
+    try {
+      await persistSection("A");
+      await queryClient.invalidateQueries({ queryKey: ["my-membership"] });
+      await navigate({ to: ".", search: { step: 3 } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Your registration could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submit() {
     setError("");
     const { registrationSchema, consentSchema, consentError } = await import("@/lib/registration");
     const parsed = registrationSchema.safeParse(details);
@@ -86,33 +175,41 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
       setError(parsed.error.issues[0]?.message ?? "Please check your details.");
       return;
     }
-    const c = consentSchema.safeParse({
-      ...consent,
-      typed_name: submit ? consent.typed_name : "Draft signature",
-    });
+    const c = consentSchema.safeParse(consent);
     if (!c.success) {
       setError("Please check your declaration.");
       return;
     }
-    if (submit) {
-      const problem = consentError(parsed.data, c.data);
-      if (problem) {
-        setError(problem);
-        return;
-      }
+    const problem = consentError(parsed.data, c.data);
+    if (problem) {
+      setError(problem);
+      return;
     }
     setSaving(true);
     try {
-      await save({ data: { details: parsed.data, consent: c.data, submit } });
+      // Save latest optional fields too.
+      await saveOptional({
+        data: {
+          ...optional,
+          languages: multiValue(optional.languages, optional.languages_other).join(", "),
+          serve_areas: multiValue(optional.serve_areas, optional.serve_areas_other).join(", "),
+        },
+      } as never);
+      await save({ data: { details: parsed.data, consent: c.data, submit: true } });
       await queryClient.invalidateQueries({ queryKey: ["my-membership"] });
       await queryClient.invalidateQueries({ queryKey: ["my-draft"] });
-      await navigate({ to: ".", search: { step: submit ? 4 : 3 } });
+      await navigate({ to: ".", search: { step: 4 } });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Your registration could not be saved.");
     } finally {
       setSaving(false);
     }
   }
+
+  const memberPhone =
+    (draft.data as Draft | undefined)?.phone ??
+    (dashboard.data as Dashboard | undefined)?.profile?.phone ??
+    "";
 
   return (
     <>
@@ -126,66 +223,50 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
           <h2>{t("Tell us a little about yourself")}</h2>
           <p>
             {t(
-              "These essential details help your chapter welcome you. Your progress is saved when you continue.",
+              "These details follow the Duah Jaabi paper form. Required fields are marked. Your progress saves as you move between sections.",
             )}
           </p>
           {draft.data?.status === "REJECTED" && (
             <div className="notice">
-              {t("Your chapter requested changes:")} {draft.data.rejection_reason}
+              {t("Your chapter requested changes:")}{" "}
+              {(draft.data as Draft | undefined)?.rejection_reason}
             </div>
           )}
-          <label className="field">
-            {t("Full name")}
-            <input
-              value={details.full_name}
-              maxLength={150}
-              onChange={(e) => set("full_name", e.target.value)}
-              autoComplete="name"
-              required
-            />
-          </label>
-          <div className="fields-grid">
-            <FormSelect
-              label="Sex"
-              value={details.sex}
-              onChange={(v) => set("sex", v)}
-              options={["Male", "Female"].map((x) => ({ value: x, label: x }))}
-            />
-            <FormSelect
-              label="Membership category"
-              value={details.category}
-              onChange={(v) => set("category", v)}
-              options={["Ordinary", "Youth", "Women", "Elder"].map((x) => ({ value: x, label: x }))}
-            />
-          </div>
-          <FormSelect
-            label="District chapter"
-            value={details.chapter_id}
-            onChange={(v) => set("chapter_id", v)}
-            options={chapters.map((x) => ({ value: x.id, label: x.name }))}
-            placeholder="Choose your district"
+          <PaperForm
+            core={details}
+            optional={optional}
+            phone={memberPhone}
+            chapters={chapters as { id: string; name: string; region?: string | null }[]}
+            onCoreChange={setCore}
+            onOptionalChange={setOpt}
+            onSaveSection={(s) => persistSection(s)}
+            savingSection={savingSection}
+            lastSavedSection={lastSavedSection}
+            declarationDone={false}
+            error=""
           />
-          <label className="field">
-            {t("Area / zone (optional)")}
-            <input
-              value={details.area_zone}
-              maxLength={150}
-              onChange={(e) => set("area_zone", e.target.value)}
-            />
-          </label>
-          <label className="field">
-            {t("Date of birth (optional)")}
-            <input
-              type="date"
-              value={details.date_of_birth}
-              onChange={(e) => set("date_of_birth", e.target.value)}
-            />
-            <small>
-              {t(
-                "If you are under 18, provide your date of birth so we can collect guardian consent.",
-              )}
-            </small>
-          </label>
+          <div className="form-actions">
+            <Link to="/" className="subtle-button">
+              {t("Return home")}
+            </Link>
+            <button
+              className="button"
+              onClick={() => void saveAndContinue()}
+              disabled={saving || uploading || Boolean(savingSection)}
+            >
+              {t(saving ? "Saving…" : "Save & continue")}
+              <ArrowRight size={16} />
+            </button>
+          </div>
+        </>
+      ) : current === 3 ? (
+        <>
+          <h2>{t("A shared commitment")}</h2>
+          <p>
+            {t(
+              "Add your photograph, then read the declaration and confirm your choices. Nothing is selected for you.",
+            )}
+          </p>
           <label className="field">
             {t("Passport-style photograph (required)")}
             {photoUrl && <img className="photo-thumb" src={photoUrl} alt="Your photograph" />}
@@ -207,30 +288,7 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
                     : "Required to submit. JPG, PNG or WebP. We compress it to save your data. On a slow network, wait for the upload to finish, then try again if it fails.",
               )}
             </small>
-            {error && !uploading ? <small>{t("Your other details stay saved as a draft when you use Save & continue.")}</small> : null}
           </label>
-          <div className="form-actions">
-            <Link to="/" className="subtle-button">
-              {t("Return home")}
-            </Link>
-            <button
-              className="button"
-              onClick={() => void next(false)}
-              disabled={saving || uploading}
-            >
-              {t(saving ? "Saving…" : "Save & continue")}
-              <ArrowRight size={16} />
-            </button>
-          </div>
-        </>
-      ) : current === 3 ? (
-        <>
-          <h2>{t("A shared commitment")}</h2>
-          <p>
-            {t(
-              "Please read the declaration and confirm your choices. Nothing is selected for you.",
-            )}
-          </p>
           <div className="declaration">{t(declaration)}</div>
           <label className="check-field">
             <input
@@ -302,7 +360,7 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
             >
               {t("Back to details")}
             </button>
-            <button className="button" disabled={saving} onClick={() => void next(true)}>
+            <button className="button" disabled={saving || uploading} onClick={() => void submit()}>
               {t(saving ? "Submitting…" : "Submit registration")}
               <ArrowRight size={16} />
             </button>
