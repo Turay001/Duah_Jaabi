@@ -50,9 +50,6 @@ jobs:
           SUPABASE_JWT_SECRET=$JWT_SECRET
           CARD_SIGNING_KEY=$CARD_SIGNING_KEY
           MEMBER_ENCRYPTION_KEY=$MEMBER_ENCRYPTION_KEY
-          VITE_FEATURE_ROLE_MANAGEMENT=true
-          VITE_FEATURE_DELETION_PROCESSING=true
-          VITE_FEATURE_SUSPENDED=true
           EOF
           cp .env .env.local
           echo "SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"

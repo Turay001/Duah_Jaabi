@@ -1,0 +1,2 @@
+﻿-- Minimal seed for local `supabase db reset`.
+-- Real local test data is created by `node scripts/seed.mjs` (idempotent).

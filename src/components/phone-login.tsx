@@ -4,6 +4,29 @@ import { ArrowRight, ShieldCheck, Phone } from "lucide-react";
 import { normalizePhone, phonePattern } from "@/lib/registration-core";
 import { t } from "@/lib/i18n";
 import { notifyAuthChange } from "@/lib/auth-presence";
+
+function friendlyAuthError(
+  err: { code?: string | undefined; message?: string | undefined; status?: number | undefined },
+  phase: "send" | "verify",
+) {
+  if (import.meta.env.DEV) console.warn("[auth]", phase, err.code, err.status, err.message);
+  const code = (err.code ?? "").toLowerCase();
+  const msg = (err.message ?? "").toLowerCase();
+  if (code === "over_sms_send_rate_limit" || code === "over_request_rate_limit" || err.status === 429) {
+    return "Too many attempts. Please wait a few minutes before trying again.";
+  }
+  if (code === "sms_send_failed" || code === "phone_provider_disabled" || msg.includes("sms") && msg.includes("provider")) {
+    return "Phone verification is not available right now. Please try again later or contact the association.";
+  }
+  if (phase === "verify") {
+    if (code === "otp_expired" || msg.includes("expired")) return "That code has expired. Request a new code and try again.";
+    return "The code or number is not correct. Check it and try again.";
+  }
+  if (code === "invalid_phone_number" || msg.includes("invalid phone")) return "Enter a valid phone number with its country code.";
+  if (err.status && err.status >= 500) return "The sign-in service is not available right now. Please try again later.";
+  return "We could not send a code right now. Check your connection and try again.";
+}
+
 export function PhoneFields({
   onVerified,
   login = false,
@@ -22,7 +45,7 @@ export function PhoneFields({
     setError("");
     const normalized = normalizePhone(phone);
     if (!phonePattern.test(normalized)) {
-      setError("Enter a phone number with its country code.");
+      setError("Enter a valid phone number with its country code.");
       return;
     }
     if (sent && !/^\d{4,8}$/.test(code)) {
@@ -39,7 +62,7 @@ export function PhoneFields({
           type: "sms",
         });
         if (err) {
-          setError("That code could not be verified. Check it and try again.");
+          setError(friendlyAuthError(err, "verify"));
           return;
         }
         notifyAuthChange();
@@ -50,18 +73,15 @@ export function PhoneFields({
           options: { shouldCreateUser: !login },
         });
         if (err) {
-          setError(
-            err.code === "over_sms_send_rate_limit"
-              ? "Please wait before requesting another code."
-              : "Phone verification is not available right now. The association may need to configure SMS, or you can try again later.",
-          );
+          setError(friendlyAuthError(err, "send"));
           return;
         }
         setPhone(normalized);
         setSent(true);
       }
-    } catch {
-      setError("Please check your connection and try again.");
+    } catch (err) {
+      if (import.meta.env.DEV) console.warn("[auth] network", err);
+      setError("We could not connect. Check your connection and try again.");
     } finally {
       setPending(false);
     }

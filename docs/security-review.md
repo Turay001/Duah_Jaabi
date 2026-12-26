@@ -2,8 +2,7 @@
 
 Scope: `src/lib/member-api.functions.ts`, `src/lib/membership.server.ts`,
 `src/integrations/supabase/auth-middleware.ts`, `src/server.ts`,
-`drizzle/migrations/0000_membership_foundation.sql`,
-`drizzle/migrations/0001_membership_profile_and_growth_actions.sql`,
+`supabase/migrations/` (RLS/RPC/storage policies),
 `src/lib/card-cache.ts`, `src/lib/offline.ts`, `vite.config.ts`.
 
 ## Controls verified
@@ -48,10 +47,7 @@ Scope: `src/lib/member-api.functions.ts`, `src/lib/membership.server.ts`,
 
 ## Follow-ups before public launch
 
-See `docs/lovable-schema-requests.md` for schema/RPC gaps that must be requested
-from Lovable (not edited here), including `admin_growth` hardening, append-only
-consent record writes, role management/deletion processing RPCs, and the
-`validate_profile` photo requirement. Legal contact/retention details in
-`/privacy` and `/terms` still need association approval, and the production
-Lovable Cloud secrets were not available in this workspace to verify against
-live Supabase.
+- Confirm hosted Supabase Auth is configured for the chosen sign-in mode (SMS OTP provider, or password mode settings) and that TOTP MFA is enabled for admins.
+- Confirm legal contact/retention details in `/privacy` and `/terms` are approved by the association before launch.
+- Verify production secrets are set in Cloudflare (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CARD_SIGNING_KEY`, `MEMBER_ENCRYPTION_KEY`, and `AUTH_MODE`/Turnstile secrets as used).
+- Re-run the real-device smoke checklist on the hosted deployment (real +232 phone flow, AAL2 admin actions, walk-in, verify, suspend/revoke, export, deletion).

@@ -12,6 +12,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { detectSignedIn, subscribeAuthPresence } from "@/lib/auth-presence";
 import { MemberSessionContext } from "@/components/member-session";
 import { LocaleProvider, useLocale } from "@/components/locale-provider";
+import { ORG_NAME } from "@/lib/config";
 
 import appCss from "../styles.css?url";
 import { SiteHeader, SiteFooter } from "@/components/site-shell";
@@ -85,13 +86,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Duah Jaabi" },
+      { title: ORG_NAME },
       {
         name: "description",
-        content: "Unity, culture and progress for the Fullah community in Sierra Leone.",
+        content: `Unity, culture and progress for the Fullah community in Sierra Leone.`,
       },
-      { name: "author", content: "Duah Jaabi" },
-      { property: "og:title", content: "Duah Jaabi" },
+      { name: "author", content: ORG_NAME },
+      { property: "og:title", content: ORG_NAME },
       {
         property: "og:description",
         content: "Unity, culture and progress for the Fullah community in Sierra Leone.",
@@ -105,9 +106,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.png", type: "image/png" },
+      { rel: "icon", href: "/favicon.png", type: "image/png", sizes: "32x32" },
       { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: "/favicon.png" },
+      { rel: "apple-touch-icon", href: "/icon-192.png" },
     ],
   }),
   shellComponent: RootShell,

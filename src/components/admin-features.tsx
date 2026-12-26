@@ -1,9 +1,7 @@
-// UI for schema/RPC capabilities requested in docs/lovable-schema-requests.md.
-// Everything here is gated behind feature flags that are off until migrations land.
+// Admin role management and deletion processing (migrations applied).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { t } from "@/lib/i18n";
-import { features } from "@/lib/feature-flags";
 import { supabase } from "@/integrations/supabase/client";
 
 type RpcResult = { error: { message: string } | null };
@@ -36,7 +34,6 @@ export function AdminRoleManagement({ chapters }: { chapters: { id: string; name
     onError: () => setMessage(t("Action failed.")),
   });
 
-  if (!features.roleManagement) return null;
   return (
     <section className="panel">
       <h2>{t("Administrator roles")}</h2>
@@ -93,7 +90,6 @@ export function AdminDeletionProcessing() {
   const queryClient = useQueryClient();
   const requests = useQuery({
     queryKey: ["deletion-requests"],
-    enabled: features.deletionProcessing,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("deletion_requests")
@@ -114,7 +110,6 @@ export function AdminDeletionProcessing() {
     onError: () => setMessage(t("Action failed.")),
   });
 
-  if (!features.deletionProcessing) return null;
   return (
     <section className="panel">
       <h2>{t("Deletion requests")}</h2>

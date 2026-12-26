@@ -8,7 +8,6 @@ import { adminOptions } from "@/lib/member.queries";
 import { approveMember, adminAction, recordFee, updateChapter } from "@/lib/member-api.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { PageError, PageNotFound } from "@/components/route-feedback";
-import { features } from "@/lib/feature-flags";
 import { AdminDeletionProcessing, AdminRoleManagement } from "@/components/admin-features";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -343,22 +342,21 @@ function Admin() {
                     {t("Revoke card")}
                   </button>
                 )}
-                {features.suspendedStatus &&
-                  (m.status === "APPROVED" || m.status === "SUSPENDED") && (
-                    <button
-                      className="subtle-button"
-                      disabled={run.isPending}
-                      onClick={() =>
-                        openReason(
-                          m.status === "APPROVED" ? "suspend" : "reinstate",
-                          m.id,
-                          m.full_name,
-                        )
-                      }
-                    >
-                      {t(m.status === "APPROVED" ? "Suspend member" : "Reinstate member")}
-                    </button>
-                  )}
+                {(m.status === "APPROVED" || m.status === "SUSPENDED") && (
+                  <button
+                    className="subtle-button"
+                    disabled={run.isPending}
+                    onClick={() =>
+                      openReason(
+                        m.status === "APPROVED" ? "suspend" : "reinstate",
+                        m.id,
+                        m.full_name,
+                      )
+                    }
+                  >
+                    {t(m.status === "APPROVED" ? "Suspend member" : "Reinstate member")}
+                  </button>
+                )}
               </div>
             </div>
           );
