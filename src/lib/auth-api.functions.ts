@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizePhone, phonePattern } from "@/lib/registration-core";
 import { failureUpdate, throttleDecision, type ThrottleRow } from "@/lib/auth-throttle-core";
+import { verifyBotCheck } from "@/lib/bot-check";
 
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters.").max(72);
 
@@ -20,20 +21,6 @@ export const getPublicAuthConfig = createServerFn({ method: "GET" }).handler(asy
       process.env["TURNSTILE_SITE_KEY"] || process.env["VITE_TURNSTILE_SITE_KEY"] || "",
   };
 });
-
-async function verifyTurnstile(token: string) {
-  const secret = process.env["TURNSTILE_SECRET_KEY"];
-  if (!secret) return; // not configured (local dev) — skip
-  if (!token) throw new Error("Security check failed. Please try again.");
-  const body = new URLSearchParams({ secret, response: token });
-  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-    method: "POST",
-    body,
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-  });
-  const out = (await res.json().catch(() => null)) as { success?: boolean } | null;
-  if (!out?.success) throw new Error("Security check failed. Please try again.");
-}
 
 function requestIp() {
   const req = getRequest();
@@ -107,7 +94,7 @@ export const registerWithPassword = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     if (getAuthMode() !== "password") throw new Error("Password sign-up is not enabled.");
-    await verifyTurnstile(data.turnstileToken);
+    await verifyBotCheck(data.turnstileToken);
     const phone = normalizePhone(data.phone);
     if (!phonePattern.test(phone))
       throw new Error("Enter a valid phone number with its country code.");
@@ -171,7 +158,7 @@ export const assertLoginAllowed = createServerFn({ method: "POST" })
     z.object({ phone: z.string(), turnstileToken: z.string().max(2048).default("") }).parse(d),
   )
   .handler(async ({ data }) => {
-    await verifyTurnstile(data.turnstileToken);
+    await verifyBotCheck(data.turnstileToken);
     if (getAuthMode() !== "password") return { ok: true };
     const phone = normalizePhone(data.phone);
     const ip = requestIp();
