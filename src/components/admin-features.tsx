@@ -73,7 +73,9 @@ export function AdminRoleManagement({ chapters }: { chapters: { id: string; name
       <div className="card-actions">
         <button
           className="button"
-          disabled={mutation.isPending || !userId.trim() || (role === "district_admin" && !chapterId)}
+          disabled={
+            mutation.isPending || !userId.trim() || (role === "district_admin" && !chapterId)
+          }
           onClick={() => mutation.mutate()}
         >
           {t("Save role")}

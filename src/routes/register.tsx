@@ -84,7 +84,9 @@ function Register() {
           <p>{t("Checking your membership…")}</p>
         ) : current === 1 ? (
           <>
-            <h2>{t(authMode === "password" ? "Create your account" : "Let’s make a connection")}</h2>
+            <h2>
+              {t(authMode === "password" ? "Create your account" : "Let’s make a connection")}
+            </h2>
             <p>
               {t(
                 authMode === "password"

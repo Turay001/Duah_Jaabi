@@ -35,7 +35,7 @@ Scope: `src/lib/member-api.functions.ts`, `src/lib/membership.server.ts`,
   stored in `membership_cards.token_hash`. `verify_membership` returns only
   name, photo path, chapter, category and status.
 - **Caching**: `/verify/` responses carry `Cache-Control: no-store, no-cache,
-  must-revalidate` and `X-Robots-Tag: noindex`; `verifyCard`, `getDashboard`,
+must-revalidate` and `X-Robots-Tag: noindex`; `verifyCard`, `getDashboard`,
   `getAdminData`, `getDraft` and `exportMyData` set `no-store`. Offline
   verification refuses to display a cached ACTIVE badge. SSR HTML for
   `/dashboard` was measured as a PII-free shell (7,526 B, no name, phone or

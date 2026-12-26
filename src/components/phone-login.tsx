@@ -13,26 +13,43 @@ function friendlyAuthError(
   if (import.meta.env.DEV) console.warn("[auth]", phase, err.code, err.status, err.message);
   const code = (err.code ?? "").toLowerCase();
   const msg = (err.message ?? "").toLowerCase();
-  if (code === "over_sms_send_rate_limit" || code === "over_request_rate_limit" || err.status === 429) {
+  if (
+    code === "over_sms_send_rate_limit" ||
+    code === "over_request_rate_limit" ||
+    err.status === 429
+  ) {
     return "Too many attempts. Please wait a few minutes before trying again.";
   }
-  if (code === "sms_send_failed" || code === "phone_provider_disabled" || (msg.includes("sms") && msg.includes("provider"))) {
+  if (
+    code === "sms_send_failed" ||
+    code === "phone_provider_disabled" ||
+    (msg.includes("sms") && msg.includes("provider"))
+  ) {
     return "Phone verification is not available right now. Please try again later or contact the association.";
   }
   if (phase === "verify") {
-    if (code === "otp_expired" || msg.includes("expired")) return "That code has expired. Request a new code and try again.";
+    if (code === "otp_expired" || msg.includes("expired"))
+      return "That code has expired. Request a new code and try again.";
     return "The code or number is not correct. Check it and try again.";
   }
   if (phase === "password") {
-    if (code === "invalid_credentials" || msg.includes("invalid login") || msg.includes("invalid credentials")) {
+    if (
+      code === "invalid_credentials" ||
+      msg.includes("invalid login") ||
+      msg.includes("invalid credentials")
+    ) {
       return "The phone number or password is not correct.";
     }
-    if (msg.includes("phone") && msg.includes("confirm")) return "This phone number is not ready for sign-in. Please contact the association.";
-    if (err.status && err.status >= 500) return "The sign-in service is not available right now. Please try again later.";
+    if (msg.includes("phone") && msg.includes("confirm"))
+      return "This phone number is not ready for sign-in. Please contact the association.";
+    if (err.status && err.status >= 500)
+      return "The sign-in service is not available right now. Please try again later.";
     return "We could not sign you in. Check your details and try again.";
   }
-  if (code === "invalid_phone_number" || msg.includes("invalid phone")) return "Enter a valid phone number with its country code.";
-  if (err.status && err.status >= 500) return "The sign-in service is not available right now. Please try again later.";
+  if (code === "invalid_phone_number" || msg.includes("invalid phone"))
+    return "Enter a valid phone number with its country code.";
+  if (err.status && err.status >= 500)
+    return "The sign-in service is not available right now. Please try again later.";
   return "We could not send a code right now. Check your connection and try again.";
 }
 
@@ -91,14 +108,22 @@ export function PhoneFields({
       const { supabase } = await import("@/integrations/supabase/client");
       if (isPassword) {
         if (login) {
-          const { assertLoginAllowed, reportPasswordLoginFailure, clearPasswordLoginFailures } = await import("@/lib/auth-api.functions");
+          const { assertLoginAllowed, reportPasswordLoginFailure, clearPasswordLoginFailures } =
+            await import("@/lib/auth-api.functions");
           try {
             await assertLoginAllowed({ data: { phone: normalized, turnstileToken: "" } });
           } catch (e) {
-            setError(e instanceof Error ? e.message : "Too many attempts. Please wait and try again later.");
+            setError(
+              e instanceof Error
+                ? e.message
+                : "Too many attempts. Please wait and try again later.",
+            );
             return;
           }
-          const { error: err } = await supabase.auth.signInWithPassword({ phone: normalized, password });
+          const { error: err } = await supabase.auth.signInWithPassword({
+            phone: normalized,
+            password,
+          });
           if (err) {
             await reportPasswordLoginFailure({ data: { phone: normalized } }).catch(() => {});
             setError(friendlyAuthError(err, "password"));
@@ -110,7 +135,10 @@ export function PhoneFields({
         } else {
           const { registerWithPassword } = await import("@/lib/auth-api.functions");
           await registerWithPassword({ data: { phone: normalized, password, turnstileToken: "" } });
-          const { error: err } = await supabase.auth.signInWithPassword({ phone: normalized, password });
+          const { error: err } = await supabase.auth.signInWithPassword({
+            phone: normalized,
+            password,
+          });
           if (err) {
             setError(friendlyAuthError(err, "password"));
             return;
@@ -144,7 +172,11 @@ export function PhoneFields({
       }
     } catch (err) {
       if (import.meta.env.DEV) console.warn("[auth] error", err);
-      setError(err instanceof Error ? err.message : "We could not connect. Check your connection and try again.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "We could not connect. Check your connection and try again.",
+      );
     } finally {
       setPending(false);
     }
@@ -224,9 +256,13 @@ export function PhoneFields({
                   required
                 />
                 {!login && password ? (
-                  <small style={{ color: strength.color }}>{t("Password strength")}: {t(strength.label)}. {t("Use at least 8 characters.")}</small>
+                  <small style={{ color: strength.color }}>
+                    {t("Password strength")}: {t(strength.label)}. {t("Use at least 8 characters.")}
+                  </small>
                 ) : (
-                  <small>{t(login ? "Enter your password." : "At least 8 characters. Keep it private.")}</small>
+                  <small>
+                    {t(login ? "Enter your password." : "At least 8 characters. Keep it private.")}
+                  </small>
                 )}
               </label>
               {!login && (
@@ -302,7 +338,13 @@ export function PhoneLogin() {
       <section className="form-panel">
         <span className="eyebrow">{t("MEMBER SIGN IN")}</span>
         <h2>{t("Let’s get you signed in")}</h2>
-        <p>{t(isPassword ? "Enter your phone number and password to continue." : "Enter your registered phone number to continue.")}</p>
+        <p>
+          {t(
+            isPassword
+              ? "Enter your phone number and password to continue."
+              : "Enter your registered phone number to continue.",
+          )}
+        </p>
         <PhoneFields
           login
           onVerified={() => {
