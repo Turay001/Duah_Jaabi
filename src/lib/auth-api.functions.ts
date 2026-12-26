@@ -3,6 +3,7 @@ import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizePhone, phonePattern } from "@/lib/registration-core";
+import { failureUpdate, throttleDecision, type ThrottleRow } from "@/lib/auth-throttle-core";
 
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters.").max(72);
 
@@ -45,64 +46,53 @@ function requestIp() {
   );
 }
 
-async function throttle(key: string, limit: number, windowSeconds: number, blockSeconds: number) {
+async function readThrottle(key: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const now = new Date();
   const { data } = await supabaseAdmin
     .from("auth_throttle")
     .select("key,window_started_at,fail_count,blocked_until")
     .eq("key", key)
     .maybeSingle();
-  const row = data as { key: string; window_started_at: string; fail_count: number; blocked_until: string | null } | null;
-  if (row?.blocked_until && new Date(row.blocked_until) > now) {
-    throw new Error("Too many attempts. Please wait and try again later.");
-  }
-  const windowStart = row?.window_started_at ? new Date(row.window_started_at) : null;
-  const inWindow = windowStart && now.getTime() - windowStart.getTime() < windowSeconds * 1000;
-  const count = inWindow && row ? Number(row.fail_count || 0) : 0;
-  if (count >= limit) {
-    const blockedUntil = new Date(now.getTime() + blockSeconds * 1000).toISOString();
-    await supabaseAdmin
-      .from("auth_throttle")
-      .upsert({
+  return data as ThrottleRow | null;
+}
+
+async function writeThrottle(row: {
+  key: string;
+  window_started_at: string;
+  fail_count: number;
+  blocked_until: string | null;
+}) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  await supabaseAdmin.from("auth_throttle").upsert(row);
+}
+
+async function throttle(key: string, limit: number, windowSeconds: number, blockSeconds: number) {
+  const now = new Date();
+  const row = await readThrottle(key);
+  const decision = throttleDecision(row, now, limit, windowSeconds, blockSeconds);
+  if (!decision.allowed) {
+    if (decision.blockedUntil) {
+      await writeThrottle({
         key,
         window_started_at: now.toISOString(),
-        fail_count: count,
-        blocked_until: blockedUntil,
+        fail_count: decision.failCount,
+        blocked_until: decision.blockedUntil,
       });
+    }
     throw new Error("Too many attempts. Please wait and try again later.");
   }
-  return { count, inWindow };
+  return decision;
 }
 
 async function recordFailure(key: string, windowSeconds: number) {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const now = new Date();
-  const { data } = await supabaseAdmin
-    .from("auth_throttle")
-    .select("key,window_started_at,fail_count")
-    .eq("key", key)
-    .maybeSingle();
-  const row = data as { key: string; window_started_at: string; fail_count: number; blocked_until: string | null } | null;
-  const windowStart = row?.window_started_at ? new Date(row.window_started_at) : null;
-  const inWindow = windowStart && now.getTime() - windowStart.getTime() < windowSeconds * 1000;
-  const fail_count = inWindow && row ? Number(row.fail_count || 0) + 1 : 1;
-  await supabaseAdmin
-    .from("auth_throttle")
-    .upsert({
-      key,
-      window_started_at: inWindow && row ? row.window_started_at : now.toISOString(),
-      fail_count,
-      blocked_until: null,
-    });
+  const row = await readThrottle(key);
+  await writeThrottle({ key, ...failureUpdate(row, now, windowSeconds) });
 }
 
 async function clearFailures(key: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  await supabaseAdmin
-    .from("auth_throttle")
-    .delete()
-    .eq("key", key);
+  await supabaseAdmin.from("auth_throttle").delete().eq("key", key);
 }
 
 export const registerWithPassword = createServerFn({ method: "POST" })
@@ -181,8 +171,8 @@ export const assertLoginAllowed = createServerFn({ method: "POST" })
     z.object({ phone: z.string(), turnstileToken: z.string().max(2048).default("") }).parse(d),
   )
   .handler(async ({ data }) => {
-    if (getAuthMode() !== "password") return { ok: true };
     await verifyTurnstile(data.turnstileToken);
+    if (getAuthMode() !== "password") return { ok: true };
     const phone = normalizePhone(data.phone);
     const ip = requestIp();
     await throttle(`login:ip:${ip}`, 20, 900, 900);
@@ -196,10 +186,10 @@ export const markContactChecked = createServerFn({ method: "POST" })
     z.object({ memberId: z.uuid(), note: z.string().trim().min(3).max(500) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.rpc(
-      "mark_contact_checked" as any,
-      { mid: data.memberId, note: data.note } as any,
-    );
+    const { error } = await context.supabase.rpc("mark_contact_checked", {
+      mid: data.memberId,
+      note: data.note,
+    });
     if (error) throw new Error(error.message || "Could not save contact check.");
     return { ok: true };
   });
@@ -235,10 +225,10 @@ export const resetMemberPassword = createServerFn({ method: "POST" })
       password: tempPassword,
     });
     if (upErr) throw new Error("Password could not be reset.");
-    const { error: rpcErr } = await context.supabase.rpc(
-      "log_admin_password_reset" as any,
-      { target_member: data.memberId, note: data.reason } as any,
-    );
+    const { error: rpcErr } = await context.supabase.rpc("log_admin_password_reset", {
+      target_member: data.memberId,
+      note: data.reason,
+    });
     if (rpcErr) {
       // password was reset but audit/flag failed - still return temp password but warn
       if (import.meta.env.DEV) console.warn("[resetMemberPassword] audit", rpcErr.message);
@@ -251,6 +241,19 @@ function generateTempPassword() {
   const bytes = crypto.getRandomValues(new Uint8Array(14));
   return Array.from(bytes, (b) => chars[b % chars.length]).join("");
 }
+
+export const getPasswordChangeRequired = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { data, error } = await context.supabase
+      .from("profiles")
+      .select("password_change_required")
+      .eq("id", context.userId)
+      .single();
+    if (error) throw new Error("Your profile could not be loaded.");
+    return { required: Boolean(data?.password_change_required) };
+  });
 
 export const clearPasswordChangeRequired = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

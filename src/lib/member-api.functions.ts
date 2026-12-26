@@ -491,11 +491,12 @@ export const registerWalkIn = createServerFn({ method: "POST" })
           ? data.temporary_password
           : generateWalkInTempPassword()
         : null;
-    const createPayload: any = {
-      phone: data.phone,
-      phone_confirm: true,
-      user_metadata: { source: "walk_in" },
-    };
+    const createPayload: {
+      phone: string;
+      phone_confirm: boolean;
+      user_metadata: { source: string };
+      password?: string;
+    } = { phone: data.phone, phone_confirm: true, user_metadata: { source: "walk_in" } };
     if (tempPassword) createPayload.password = tempPassword;
     const { data: created, error: createError } =
       await supabaseAdmin.auth.admin.createUser(createPayload);
@@ -553,17 +554,15 @@ export const registerWalkIn = createServerFn({ method: "POST" })
       if (rpcError) throw new Error(rpcError.message || "Walk-in registration could not be saved.");
 
       if (tempPassword) {
-        await context.supabase.rpc(
-          "log_admin_password_reset" as any,
-          { target_member: memberId, note: "Walk-in temporary password issued" } as any,
-        );
+        await context.supabase.rpc("log_admin_password_reset", {
+          target_member: memberId,
+          note: "Walk-in temporary password issued",
+        });
       }
       return { memberId, temporaryPassword: tempPassword ?? undefined };
     } catch (e) {
       // Best-effort cleanup to avoid orphan auth user if DB/profile step failed.
-      try {
-        await supabaseAdmin.auth.admin.deleteUser(memberId);
-      } catch {}
+      await supabaseAdmin.auth.admin.deleteUser(memberId).catch(() => undefined);
       throw e instanceof Error ? e : new Error("Walk-in registration could not be saved.");
     }
   });

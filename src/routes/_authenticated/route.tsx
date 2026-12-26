@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { ForcePasswordChange } from "@/components/force-password-change";
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async () => {
@@ -7,5 +8,9 @@ export const Route = createFileRoute("/_authenticated")({
     if (error || !data.user) throw redirect({ to: "/auth" });
     return { memberUser: data.user };
   },
-  component: () => <Outlet />,
+  component: () => (
+    <ForcePasswordChange>
+      <Outlet />
+    </ForcePasswordChange>
+  ),
 });

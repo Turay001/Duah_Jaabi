@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useHydrated } from "@tanstack/react-router";
 import { ArrowRight, ShieldCheck, Phone } from "lucide-react";
 import { normalizePhone, phonePattern } from "@/lib/registration-core";
 import { t } from "@/lib/i18n";
 import { notifyAuthChange } from "@/lib/auth-presence";
 import { authMode } from "@/lib/auth-mode";
+
+const TurnstileWidget = lazy(() =>
+  import("@/components/turnstile-widget").then((m) => ({ default: m.TurnstileWidget })),
+);
 
 function friendlyAuthError(
   err: { code?: string | undefined; message?: string | undefined; status?: number | undefined },
@@ -79,8 +83,23 @@ export function PhoneFields({
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [siteKey, setSiteKey] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
   const ready = useHydrated();
   const isPassword = authMode === "password";
+
+  useEffect(() => {
+    let active = true;
+    void import("@/lib/auth-api.functions")
+      .then((m) => m.getPublicAuthConfig())
+      .then((cfg) => {
+        if (active) setSiteKey(cfg.turnstileSiteKey);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -111,7 +130,7 @@ export function PhoneFields({
           const { assertLoginAllowed, reportPasswordLoginFailure, clearPasswordLoginFailures } =
             await import("@/lib/auth-api.functions");
           try {
-            await assertLoginAllowed({ data: { phone: normalized, turnstileToken: "" } });
+            await assertLoginAllowed({ data: { phone: normalized, turnstileToken } });
           } catch (e) {
             setError(
               e instanceof Error
@@ -134,7 +153,7 @@ export function PhoneFields({
           onVerified();
         } else {
           const { registerWithPassword } = await import("@/lib/auth-api.functions");
-          await registerWithPassword({ data: { phone: normalized, password, turnstileToken: "" } });
+          await registerWithPassword({ data: { phone: normalized, password, turnstileToken } });
           const { error: err } = await supabase.auth.signInWithPassword({
             phone: normalized,
             password,
@@ -159,6 +178,10 @@ export function PhoneFields({
         notifyAuthChange();
         onVerified();
       } else {
+        if (siteKey) {
+          const { assertLoginAllowed } = await import("@/lib/auth-api.functions");
+          await assertLoginAllowed({ data: { phone: normalized, turnstileToken } });
+        }
         const { error: err } = await supabase.auth.signInWithOtp({
           phone: normalized,
           options: { shouldCreateUser: !login },
@@ -282,6 +305,11 @@ export function PhoneFields({
             </>
           )}
         </>
+      )}
+      {siteKey && !sent && (
+        <Suspense fallback={null}>
+          <TurnstileWidget siteKey={siteKey} onToken={setTurnstileToken} />
+        </Suspense>
       )}
       {ready && (
         <div className="form-actions">

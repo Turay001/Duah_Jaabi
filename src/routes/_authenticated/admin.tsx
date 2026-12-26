@@ -606,9 +606,9 @@ function Admin() {
                 if (dialog.kind === "resetpw") {
                   void (async () => {
                     try {
-                      const res = (await resetPw({
+                      const res = await resetPw({
                         data: { memberId: dialog.memberId, reason: r },
-                      })) as any;
+                      });
                       setTempPasswordShown(res.tempPassword);
                       setNotice("Temporary password created. Give it to the member.");
                     } catch (e) {
