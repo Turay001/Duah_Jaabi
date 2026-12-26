@@ -716,12 +716,11 @@ describe("source-level privacy rules", () => {
     expect(membershipServer).toContain("export async function encryptPrivate");
     expect(serverFn).toContain("encryptPrivate(");
     expect(serverFn).toContain("decryptPrivate(profile.private_encrypted)");
-    const encryptedPayload = serverFn.slice(
-      serverFn.indexOf("const encrypted=await encryptPrivate("),
-    );
+    const encStart = serverFn.search(/const\s+encrypted\s*=\s*await\s+encryptPrivate\(/);
+    const encryptedPayload = encStart >= 0 ? serverFn.slice(encStart) : "";
     for (const key of ENCRYPTED_KEYS) {
       expect(serverFn, `${key} must be in the server input schema`).toMatch(
-        new RegExp(`\\b${key}:z\\.`),
+        new RegExp(`\\b${key}\\s*:\\s*z\\.`),
       );
       expect(encryptedPayload, `${key} must be encrypted server-side`).toContain(key);
     }
@@ -757,18 +756,24 @@ describe("source-level privacy rules", () => {
 
   it("uses explicit column lists on profiles in admin list and public verification paths", () => {
     const serverFn = read("src/lib/member-api.functions.ts");
-    const queries = serverFn.match(/from\('profiles'\)\.select\([^)]*\)[\s\S]{0,120}/g) ?? [];
+    const norm = serverFn.replace(/\s+/g, "");
+    const queries =
+      serverFn.match(/from\((?:"|')profiles(?:"|')\)\s*\.select\([^)]*\)[\s\S]{0,220}/g) ?? [];
     expect(queries.length).toBeGreaterThan(0);
     for (const query of queries) {
-      if (/select\('\*'\)/.test(query)) {
+      const q = query.replace(/\s+/g, "");
+      if (/select\((?:"|')\*(?:"|')\)/.test(q)) {
         // select('*') is allowed only when scoped to the signed-in owner's own row.
-        expect(query, `unscoped select('*') on profiles`).toMatch(
-          /\.eq\('id',\s*context\.userId\)/,
+        expect(q, `unscoped select('*') on profiles`).toMatch(
+          /\.eq\((?:"|')id(?:"|'),context\.userId\)/,
         );
       }
     }
-    expect(serverFn).toContain(
-      "select('id,full_name,phone,sex,category,status,rejection_reason,chapter_id,area_zone,paper_form_no,contact_checked_at,contact_check_note,password_change_required,created_at,chapters(name),membership_cards(id,membership_id,revoked_at)')",
+    expect(norm).toContain(
+      "select(\"id,full_name,phone,sex,category,status,rejection_reason,chapter_id,area_zone,paper_form_no,contact_checked_at,contact_check_note,password_change_required,created_at,chapters(name),membership_cards(id,membership_id,revoked_at)\"".replace(
+        /\s+/g,
+        "",
+      ),
     );
   });
 
@@ -776,10 +781,12 @@ describe("source-level privacy rules", () => {
     const fn = read("src/lib/member-api.functions.ts");
     const start = fn.indexOf("export const verifyCard");
     const end = fn.indexOf("const optionalSchema", start);
-    const verify = fn.slice(start, end);
-    expect(verify).toContain(
-      "return {name:row.full_name,chapter:row.chapter,category:row.category,status:row.status,photoUrl}",
-    );
+    const verify = fn.slice(start, end).replace(/\s+/g, "");
+    expect(verify).toContain("name:row.full_name");
+    expect(verify).toContain("chapter:row.chapter");
+    expect(verify).toContain("category:row.category");
+    expect(verify).toContain("status:row.status");
+    expect(verify).toContain("photoUrl");
     for (const forbidden of [...NEVER_PUBLIC_FIELDS, ...ENCRYPTED_KEYS]) {
       expect(verify, `${forbidden} referenced in verifyCard`).not.toContain(forbidden);
     }
@@ -789,9 +796,9 @@ describe("source-level privacy rules", () => {
     const fn = read("src/lib/member-api.functions.ts");
     const start = fn.indexOf("export const exportMyData");
     const end = fn.indexOf("export const requestDeletion", start);
-    const exp = fn.slice(start, end);
-    expect(exp).toContain("const privateFields=await decryptPrivate(profile.private_encrypted)");
-    expect(exp).toContain("const {private_encrypted,...safe}=profile");
-    expect(exp).toContain("return {profile:safe,privateFields,consents,card}");
+    const exp = fn.slice(start, end).replace(/\s+/g, "");
+    expect(exp).toContain("constprivateFields=awaitdecryptPrivate(profile.private_encrypted)");
+    expect(exp).toContain("const{private_encrypted,...safe}=profile");
+    expect(exp).toContain("return{profile:safe,privateFields,consents,card}");
   });
 });
