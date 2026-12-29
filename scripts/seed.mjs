@@ -284,46 +284,52 @@ async function main() {
     },
   ];
 
-  for (const item of extraStates) {
-    const user = await ensureUser({
-      email: item.email,
-      phone: item.phone,
-      password: "Password123!",
-      role: "member",
-      chapterId: null,
-    });
-    await seedProfileAndCard(
-      user,
-      {
-        full_name: item.fullName,
+  // Opt-in only: local_flow.py expects an empty approval queue after seeding.
+  const includeExtraStates = env("SEED_EXTRA_STATES") === "1";
+  if (includeExtraStates) {
+    for (const item of extraStates) {
+      const user = await ensureUser({
+        email: item.email,
         phone: item.phone,
-        chapter_id: waU.id,
-        area_zone: "Freetown",
-        ...item.profile,
-      },
-      item.card,
-    );
+        password: "Password123!",
+        role: "member",
+        chapterId: null,
+      });
+      await seedProfileAndCard(
+        user,
+        {
+          full_name: item.fullName,
+          phone: item.phone,
+          chapter_id: waU.id,
+          area_zone: "Freetown",
+          ...item.profile,
+        },
+        item.card,
+      );
+    }
   }
 
   // Record non-secret QA account identifiers locally (gitignored node_modules cache).
   try {
     const outDir = path.resolve("node_modules", ".cache", "duah-qa");
     fs.mkdirSync(outDir, { recursive: true });
+    const accounts = {
+      superAdmin: { email: "superadmin@example.com", phone: "+23276000001" },
+      districtAdminWau: { email: "districtadmin@example.com", phone: "+23276000002" },
+      memberApproved: { email: "member@example.com", phone: "+23276000003" },
+      districtAdminBo: { email: "boadmin@example.com", phone: "+23276000004" },
+    };
+    if (includeExtraStates) {
+      for (const item of extraStates) {
+        accounts[item.key] = { email: item.email, phone: item.phone };
+      }
+    }
     fs.writeFileSync(
       path.join(outDir, "seed-users.json"),
       JSON.stringify(
         {
           generatedAt: new Date().toISOString(),
-          accounts: {
-            superAdmin: { email: "superadmin@example.com", phone: "+23276000001" },
-            districtAdminWau: { email: "districtadmin@example.com", phone: "+23276000002" },
-            memberApproved: { email: "member@example.com", phone: "+23276000003" },
-            districtAdminBo: { email: "boadmin@example.com", phone: "+23276000004" },
-            pending: { email: "pending@example.com", phone: "+23276200005" },
-            rejected: { email: "rejected@example.com", phone: "+23276200006" },
-            suspended: { email: "suspended@example.com", phone: "+23276200007" },
-            revoked: { email: "revoked@example.com", phone: "+23276200008" },
-          },
+          accounts,
         },
         null,
         2,
@@ -336,7 +342,9 @@ async function main() {
 
   console.log("Seed complete.");
   console.log(
-    "Demo accounts: superadmin@example.com / districtadmin@example.com / member@example.com (+ pending, rejected, suspended, revoked states)",
+    includeExtraStates
+      ? "Demo accounts: superadmin@example.com / districtadmin@example.com / member@example.com (+ pending, rejected, suspended, revoked states)"
+      : "Demo accounts: superadmin@example.com / districtadmin@example.com / member@example.com",
   );
   console.log("Local test phone OTP code (config.toml): 123456");
 }
