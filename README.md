@@ -164,3 +164,5 @@ Never commit `.env`, tokens, passwords, or SMTP/Turnstile credentials to the rep
   French fallback before enabling those locales.
 - Have the association approve the legal text in `/privacy` and `/terms`,
   contact details, retention periods, dues amounts and the deletion process.
+#   D u a h _ J a a b i  
+ 
