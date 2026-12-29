@@ -15,6 +15,9 @@ export type CoreFields = {
   full_name: string;
   sex: string;
   category: "Ordinary" | "Youth" | "Women" | "Elder";
+  country_of_residence: string;
+  residence_district: string;
+  residence_region: string;
   chapter_id: string;
   area_zone: string;
   date_of_birth: string;
@@ -25,6 +28,9 @@ export const emptyCore: CoreFields = {
   full_name: "",
   sex: "",
   category: "Ordinary",
+  country_of_residence: "",
+  residence_district: "",
+  residence_region: "",
   chapter_id: "",
   area_zone: "",
   date_of_birth: "",
@@ -161,7 +167,7 @@ export const SECTION_FIELDS: Record<SectionId, (keyof OptionalFields)[]> = {
 
 export const CORE_SECTION_FIELDS: Record<SectionId, (keyof CoreFields)[]> = {
   A: ["full_name", "sex", "date_of_birth"],
-  B: ["chapter_id", "area_zone"],
+  B: ["country_of_residence", "chapter_id", "residence_district", "residence_region", "area_zone"],
   C: [],
   D: [],
   E: [],
@@ -208,7 +214,10 @@ export const PRINT_LABELS: Record<string, string> = {
   children_count: "8. Number of Children (if any)",
   address_line: "9. Current Residential Address",
   area_zone: "9. Area / Zone",
+  country_of_residence: "9. Country of residence",
   chapter_id: "9. District",
+  residence_district: "9. District",
+  residence_region: "9. Region",
   phone: "10. Phone Number (WhatsApp)",
   alt_phone: "11. Alternative Phone Number",
   email: "12. Email Address",
@@ -332,7 +341,7 @@ export function completedSections(
   const filled = (v: string) => v.trim().length > 0;
   const done: Record<SectionId, boolean> = {
     A: filled(core.full_name) && filled(core.sex) && filled(optional.other_names),
-    B: filled(core.chapter_id) && filled(optional.address_line),
+    B: filled(core.country_of_residence) && filled(core.chapter_id) && filled(optional.address_line),
     C: filled(optional.occupation),
     D: filled(optional.father_name) || filled(optional.mother_name),
     E: filled(optional.next_of_kin_name),

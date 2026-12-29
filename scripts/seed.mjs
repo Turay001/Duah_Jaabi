@@ -90,6 +90,13 @@ async function main() {
     role: "district_admin",
     chapterId: waU.id,
   });
+  await ensureUser({
+    email: "boadmin@example.com",
+    phone: "+23276000004",
+    password: "Password123!",
+    role: "district_admin",
+    chapterId: bo.id,
+  });
   const member = await ensureUser({
     email: "member@example.com",
     phone: "+23276000003",

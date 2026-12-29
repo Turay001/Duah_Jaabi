@@ -1,0 +1,144 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "@/lib/i18n";
+import {
+  browserCountryHint,
+  e164Pattern,
+  splitE164,
+  toE164,
+  type Country,
+} from "@/lib/countries";
+
+/** Calling-code picker + national number. Emits E.164; no forced default country. */
+export function PhoneCountryField({
+  id = "global-phone",
+  value,
+  onChange,
+  readOnly = false,
+  error = "",
+}: {
+  id?: string;
+  value: string;
+  onChange: (e164: string) => void;
+  readOnly?: boolean;
+  error?: string;
+}) {
+  const [countries, setCountries] = useState<Country[]>([]);
+  const [dial, setDial] = useState("");
+  const [national, setNational] = useState("");
+  const [hint, setHint] = useState("");
+  const [hintActive, setHintActive] = useState(false);
+  const emitted = useRef<string | null>(null);
+  const dialRef = useRef("");
+  const nationalRef = useRef("");
+
+  useEffect(() => {
+    let active = true;
+    void import("@/lib/countries").then((m) => {
+      if (!active) return;
+      setCountries(m.COUNTRIES);
+      if (!value && !dial) {
+        const h = browserCountryHint();
+        if (h) {
+          dialRef.current = h.dial;
+          setDial(h.dial);
+          setHint(h.code);
+          setHintActive(true);
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // Initialise the calling code once from the existing value or browser-language hint.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (value === emitted.current) return;
+    const parts = splitE164(value);
+    dialRef.current = parts.dial;
+    nationalRef.current = parts.national;
+    setDial(parts.dial);
+    setNational(parts.national);
+  }, [value]);
+
+  const dialOptions = useMemo(() => {
+    const seen = new Set<string>();
+    return countries.filter((c) => {
+      const key = `${c.dial}|${c.name}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [countries]);
+
+  const emit = (nextDial: string, nextNational: string) => {
+    dialRef.current = nextDial;
+    nationalRef.current = nextNational;
+    const next = nextDial ? toE164(nextDial, nextNational) : "";
+    emitted.current = next;
+    onChange(next);
+  };
+
+  const invalid = Boolean(value) && !e164Pattern.test(value);
+  const message =
+    error ||
+    (invalid
+      ? "Enter a valid phone number with its country code (8 to 15 digits, digits only)."
+      : "");
+
+  return (
+    <div className="field">
+      <label htmlFor={id}>
+        {t("Phone Number (WhatsApp)")} <span className="required-tag">(required)</span>
+      </label>
+      <div className="phone-country-row">
+        <select
+          aria-label={t("Country calling code")}
+          value={dial}
+          disabled={readOnly}
+          onChange={(e) => {
+            const next = e.target.value;
+            setDial(next);
+            setHintActive(false);
+            emit(next, nationalRef.current);
+          }}
+        >
+          <option value="">{t("Code")}</option>
+          {dialOptions.map((c) => (
+            <option key={`${c.code}-${c.dial}`} value={c.dial}>
+              {c.name} (+{c.dial})
+            </option>
+          ))}
+        </select>
+        <input
+          id={id}
+          type="tel"
+          autoComplete="tel-national"
+          inputMode="tel"
+          value={national}
+          readOnly={readOnly}
+          placeholder={t("Mobile number")}
+          maxLength={20}
+          aria-invalid={Boolean(message)}
+          onChange={(e) => {
+            const next = e.target.value.replace(/[^\d\s()-]/g, "");
+            setNational(next);
+            emit(dialRef.current, next);
+          }}
+        />
+      </div>
+      <small>
+        {t(
+          readOnly
+            ? "Your account phone number (read-only)."
+            : "Choose your country calling code and enter your mobile number. We store it in international format.",
+        )}
+        {hint && hintActive && !readOnly
+          ? ` ${t("Calling code suggested from your browser language; choose another if needed.")}`
+          : ""}
+      </small>
+      {message && <small className="error-text">{t(message)}</small>}
+    </div>
+  );
+}

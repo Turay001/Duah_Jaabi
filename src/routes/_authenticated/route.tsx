@@ -1,5 +1,5 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { ForcePasswordChange } from "@/components/force-password-change";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async () => {
@@ -7,10 +7,5 @@ export const Route = createFileRoute("/_authenticated")({
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) throw redirect({ to: "/auth" });
     return { memberUser: data.user };
-  },
-  component: () => (
-    <ForcePasswordChange>
-      <Outlet />
-    </ForcePasswordChange>
-  ),
+  }
 });

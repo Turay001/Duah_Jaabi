@@ -26,10 +26,17 @@ const routeChunkIgnores = [
 export default defineConfig({
   resolve: {
     tsconfigPaths: true,
+    alias: {
+      // Avoid TanStack Start's seroval-based server-function serialization adapter
+      // on the client: our SSR routes transfer plain loader data, never serverFn
+      // references. Client serverFn calls still work through the generated RPC.
+      "@tanstack/start-client-core/client": path.resolve("src/lib/client-hydration.ts"),
+      "@tanstack/start-client-core/client-rpc": path.resolve("src/lib/client-rpc.ts"),
+    },
   },
   server: {
     host: "127.0.0.1",
-    port: 8080,
+    port: Number(process.env["PORT"] ?? 8080),
     strictPort: true,
   },
   plugins: [

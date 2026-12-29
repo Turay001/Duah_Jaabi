@@ -1,5 +1,22 @@
 import {createClient} from '@supabase/supabase-js';
 import type {Database} from '@/integrations/supabase/types';
+/** Server-only public member count for the Home SSR shell. */
+export async function publicMemberCount(): Promise<number | null> {
+  try {
+    const url = process.env["SUPABASE_URL"];
+    const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+    if (!url || !key) return null;
+    const res = await fetch(`${url}/rest/v1/rpc/public_member_count`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+    });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    return typeof data === "number" ? data : 0;
+  } catch {
+    return null;
+  }
+}
+
 export function publicClient(){const key=process.env['SUPABASE_PUBLISHABLE_KEY']!;return createClient<Database>(process.env['SUPABASE_URL']!,key,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>{const h=new Headers(init?.headers);if(key.startsWith('sb_')&&h.get('Authorization')===`Bearer ${key}`)h.delete('Authorization');h.set('apikey',key);return fetch(input,{...init,headers:h});}}});}
 function hex(bytes:ArrayBuffer){return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');}
 export async function hashToken(token:string){return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)));}

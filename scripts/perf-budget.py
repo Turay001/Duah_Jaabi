@@ -40,6 +40,7 @@ MAX_ROUTE_JS = 70 * 1024
 ROUTES = [
     ("/", MAX_HOME_FIRST_LOAD),
     ("/register", MAX_FIRST_LOAD),
+    ("/login", MAX_FIRST_LOAD),
 ]
 
 COMPRESSIBLE = ("text/", "application/javascript", "application/json", "image/svg+xml")
@@ -135,12 +136,18 @@ class ProxyHandler(BaseHTTPRequestHandler):
         else:
             target = f"http://127.0.0.1:{self.nitro_port}{self.path}"
             req = urllib.request.Request(target, method=method)
-            for key in ("Content-Type", "Authorization", "Accept"):
-                if self.headers.get(key):
-                    req.add_header(key, self.headers[key])
+            forward = (
+                "content-type", "authorization", "accept", "cookie",
+                "origin", "referer", "sec-fetch-site", "sec-fetch-mode",
+                "sec-fetch-dest", "x-tsr-serverfn", "x-tsr-redirect",
+            )
+            for key in forward:
+                value = self.headers.get(key)
+                if value:
+                    req.add_header(key, value)
             body_in = None
-            if method == "POST":
-                length = int(self.headers.get("Content-Length", "0"))
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 0:
                 body_in = self.rfile.read(length)
             try:
                 with urllib.request.urlopen(req, data=body_in, timeout=30) as resp:
@@ -148,11 +155,17 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     status = resp.status
                     ctype = resp.headers.get("Content-Type", "text/html; charset=utf-8")
                     headers = {"Content-Type": ctype, "Cache-Control": "no-cache"}
+                    for key in ("x-tss-serialized", "x-tss-raw", "set-cookie"):
+                        if resp.headers.get(key):
+                            headers[key] = resp.headers[key]
             except urllib.error.HTTPError as exc:
                 body = exc.read()
                 status = exc.code
                 ctype = exc.headers.get("Content-Type", "text/plain; charset=utf-8")
                 headers = {"Content-Type": ctype, "Cache-Control": "no-cache"}
+                for key in ("x-tss-serialized", "x-tss-raw", "set-cookie"):
+                    if exc.headers.get(key):
+                        headers[key] = exc.headers[key]
 
         if accept_gzip and any(ctype.startswith(t) for t in COMPRESSIBLE) and not self.headers.get("Accept-Encoding", "").endswith("identity"):
             body = gzip.compress(body, compresslevel=6)
@@ -252,7 +265,24 @@ def measure_page(browser, base_url, route):
     }
 
 
+def load_env():
+    for name in (".env", ".env.local"):
+        path = os.path.join(ROOT, name)
+        if not os.path.isfile(path):
+            continue
+        for line in open(path, encoding="utf-8"):
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
 def main():
+    load_env()
     if not os.path.isfile(SERVER_ENTRY):
         raise BudgetFailure("Build first: bun run build")
     static_checks()
@@ -312,7 +342,15 @@ def main():
             finally:
                 browser.close()
 
-        shell_js = set(results["/"]["js_chunks"])
+        hydrated = [r for r in results.values() if r["js_chunks"]]
+        if set(results["/"]["js_chunks"]):
+            shell_js = set(results["/"]["js_chunks"])
+        elif hydrated:
+            shell_js = set(hydrated[0]["js_chunks"])
+            for r in hydrated[1:]:
+                shell_js &= set(r["js_chunks"])
+        else:
+            shell_js = set()
         print("\nRoute-specific JS budget (< 70 KB compressed)")
         for route, res in results.items():
             extra = sorted(set(res["js_chunks"]) - shell_js)

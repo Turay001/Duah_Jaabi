@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { normalizePhone, phonePattern } from "./registration-core";
 import {
   registrationSchema,
   registrationDraftSchema,
@@ -21,7 +22,7 @@ export const getDraft = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase
       .from("profiles")
       .select(
-        "id,full_name,phone,sex,category,chapter_id,area_zone,date_of_birth,photo_path,status,rejection_reason,guardian_name,guardian_phone,guardian_consent",
+        "id,full_name,phone,sex,category,country_of_residence,residence_district,residence_region,chapter_id,area_zone,date_of_birth,photo_path,status,rejection_reason,guardian_name,guardian_phone,guardian_consent",
       )
       .eq("id", context.userId)
       .single();
@@ -221,6 +222,10 @@ export const verifyCard = createServerFn({ method: "GET" })
     };
   });
 const optionalSchema = z.object({
+  country_of_residence: z.string().trim().max(100).default(""),
+  residence_district: z.string().trim().max(150).default(""),
+  residence_region: z.string().trim().max(150).default(""),
+  chapter_id: z.string().max(40).default(""),
   other_names: z.string().trim().max(150).default(""),
   occupation: z.string().trim().max(150).default(""),
   education_level: z.string().max(100).default(""),
@@ -259,6 +264,7 @@ const optionalSchema = z.object({
   prior_fula_org_name: z.string().trim().max(150).default(""),
   serve_areas: z.string().max(500).default(""),
   reads_fulfulde: z.string().max(10).default(""),
+  phone: z.string().trim().max(20).default(""),
   directory_opt_in: z.boolean().default(false),
   contact_visible: z.boolean().default(false),
 });
@@ -266,6 +272,41 @@ export const saveOptionalProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) => optionalSchema.parse(d))
   .handler(async ({ data, context }) => {
+    if (data.email) {
+      const { data: other } = await context.supabase
+        .from("profiles")
+        .select("id")
+        .ilike("email", data.email)
+        .neq("id", context.userId)
+        .maybeSingle();
+      if (other)
+        throw new Error("This email address is already registered. Use a different email address.");
+    }
+    if (data.phone) {
+      const phone = normalizePhone(data.phone);
+      if (!phonePattern.test(phone))
+        throw new Error("Enter a valid phone number with its country code.");
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: otherPhone } = await supabaseAdmin
+        .from("profiles")
+        .select("id")
+        .eq("phone", phone)
+        .neq("id", context.userId)
+        .maybeSingle();
+      if (otherPhone)
+        throw new Error("This phone number is already registered. Use a different phone number.");
+      const { error: phoneErr } = await supabaseAdmin.auth.admin.updateUserById(context.userId, {
+        phone,
+        phone_confirm: true,
+      });
+      if (phoneErr)
+        throw new Error("This phone number is already registered. Use a different phone number.");
+      const { error: profPhoneErr } = await supabaseAdmin
+        .from("profiles")
+        .update({ phone })
+        .eq("id", context.userId);
+      if (profPhoneErr) throw new Error("Your profile could not be saved. Please try again.");
+    }
     const { encryptPrivate } = await import("./membership.server");
     const {
       tribe_clan,
@@ -288,6 +329,7 @@ export const saveOptionalProfile = createServerFn({ method: "POST" })
       mother_name,
       mother_origin,
       mother_status,
+      phone: _phone,
       ...safe
     } = data;
     const encrypted = await encryptPrivate({
@@ -416,6 +458,7 @@ const walkInSchema = z.object({
     .string()
     .trim()
     .regex(/^\+[1-9][0-9]{7,14}$/, "Enter a valid phone number."),
+  email: z.string().trim().toLowerCase().email().max(254).optional().or(z.literal("")),
   full_name: z.string().trim().min(2).max(150),
   sex: z.enum(["Male", "Female"]),
   category: z.enum(["Ordinary", "Youth", "Women", "Elder"]).default("Ordinary"),
@@ -477,43 +520,57 @@ export const registerWalkIn = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // 3) Do not overwrite existing member/phone.
-    const { data: existing } = await supabaseAdmin
+    // 3) Do not overwrite existing member/phone/email.
+    const realEmail = data.email && data.email.includes("@") ? data.email.trim().toLowerCase() : "";
+    const { data: existingPhone } = await supabaseAdmin
       .from("profiles")
       .select("id")
       .eq("phone", data.phone)
       .maybeSingle();
-    if (existing)
+    if (existingPhone)
       throw new Error(
         "This phone number is already registered. Do not overwrite an existing member.",
       );
+    if (realEmail) {
+      const { data: existingEmail } = await supabaseAdmin
+        .from("profiles")
+        .select("id")
+        .ilike("email", realEmail)
+        .maybeSingle();
+      if (existingEmail)
+        throw new Error("This email address is already registered. Do not overwrite an existing member.");
+    }
 
     // 4) Create auth user (service role only).
-    const authMode =
-      (process.env["AUTH_MODE"] || process.env["VITE_AUTH_MODE"] || "password").toLowerCase() ===
-      "sms_otp"
-        ? "sms_otp"
-        : "password";
+    const shadowEmail = `member-${data.phone.replace(/[^0-9]/g, "")}@members.invalid`;
+    const accountEmail = realEmail || shadowEmail;
+    // Walk-ins always get a temporary password so they can sign in without email (or before email is verified).
     const tempPassword =
-      authMode === "password"
-        ? data.temporary_password && data.temporary_password.length >= 8
-          ? data.temporary_password
-          : generateWalkInTempPassword()
-        : null;
+      data.temporary_password && data.temporary_password.length >= 8
+        ? data.temporary_password
+        : generateWalkInTempPassword();
     const createPayload: {
       phone: string;
       phone_confirm: boolean;
-      user_metadata: { source: string };
-      password?: string;
-    } = { phone: data.phone, phone_confirm: true, user_metadata: { source: "walk_in" } };
-    if (tempPassword) createPayload.password = tempPassword;
+      email: string;
+      email_confirm: boolean;
+      user_metadata: { source: string; shadow_email?: boolean };
+      password: string;
+    } = {
+      phone: data.phone,
+      phone_confirm: true,
+      email: accountEmail,
+      email_confirm: true,
+      user_metadata: { source: "walk_in", shadow_email: !realEmail },
+      password: tempPassword,
+    };
     const { data: created, error: createError } =
       await supabaseAdmin.auth.admin.createUser(createPayload);
     if (createError || !created.user) {
       const msg = (createError?.message || "").toLowerCase();
       if (msg.includes("already") || msg.includes("exists") || msg.includes("registered"))
         throw new Error(
-          "This phone number is already registered. Do not overwrite an existing member.",
+          "This phone number or email address is already registered. Do not overwrite an existing member.",
         );
       throw new Error("Could not create the member account.");
     }
@@ -561,6 +618,11 @@ export const registerWalkIn = createServerFn({ method: "POST" })
         },
       });
       if (rpcError) throw new Error(rpcError.message || "Walk-in registration could not be saved.");
+
+      // Store real email (if provided) on profile; shadow emails are never mailed and not stored as a contact.
+      if (realEmail) {
+        await supabaseAdmin.from("profiles").update({ email: realEmail }).eq("id", memberId);
+      }
 
       if (tempPassword) {
         await context.supabase.rpc("log_admin_password_reset", {

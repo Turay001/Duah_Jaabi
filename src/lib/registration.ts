@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { isMinor, normalizePhone, phonePattern } from "@/lib/registration-core";
-export { emptyRegistration, isMinor, normalizePhone, phonePattern } from "@/lib/registration-core";
+export {
+  chapterForCountry,
+  emptyRegistration,
+  isMinor,
+  normalizePhone,
+  phonePattern,
+} from "@/lib/registration-core";
 export const phoneSchema = z
   .string()
   .trim()
@@ -9,7 +15,10 @@ const coreShape = {
   full_name: z.string().trim().min(2, "Enter your full name.").max(150),
   sex: z.enum(["Male", "Female"]),
   category: z.enum(["Ordinary", "Youth", "Women", "Elder"]),
-  chapter_id: z.uuid("Choose your district chapter."),
+  country_of_residence: z.string().trim().min(2, "Choose your country of residence.").max(100),
+  residence_district: z.string().trim().max(150).optional().default(""),
+  residence_region: z.string().trim().max(150).optional().default(""),
+  chapter_id: z.uuid("Choose your chapter."),
   area_zone: z.string().trim().max(150).optional().default(""),
   date_of_birth: z.string().max(10),
   photo_path: z.string().max(250),
@@ -38,6 +47,9 @@ export const registrationDraftSchema = z
     ...coreShape,
     full_name: z.string().trim().max(150),
     sex: z.string().max(10),
+    country_of_residence: z.string().trim().max(100),
+    residence_district: z.string().trim().max(150),
+    residence_region: z.string().trim().max(150),
     chapter_id: z.string().max(40),
   })
   .superRefine(dobCheck);

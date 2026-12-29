@@ -18,8 +18,20 @@ export const emptyRegistration = {
   full_name: "",
   sex: "",
   category: "Ordinary",
+  country_of_residence: "",
+  residence_district: "",
+  residence_region: "",
   chapter_id: "",
   area_zone: "",
   date_of_birth: "",
   photo_path: "",
 };
+
+export function chapterForCountry(
+  country: string,
+  chapters: readonly { id: string; international?: boolean; branch_code?: string }[],
+): string {
+  if (!country.trim()) return "";
+  if (country.trim().toLowerCase() === "sierra leone") return "";
+  return chapters.find((c) => c.international || c.branch_code === "INT")?.id ?? "";
+}

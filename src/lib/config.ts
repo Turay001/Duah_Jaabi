@@ -1,4 +1,4 @@
-// Owner decision pending: paper form headings print "Dua Jaabi" while the declaration prints "Duah Jaabi". Change this one line when decided.
+// Official name (owner-confirmed): "Duah Jaabi". The paper form prints "Dua Jaabi" in places; do not rename the logo or transcribed paper-form text.
 export const ORG_NAME = "Duah Jaabi";
 
 export const association = {

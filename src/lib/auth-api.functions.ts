@@ -7,10 +7,24 @@ import { failureUpdate, throttleDecision, type ThrottleRow } from "@/lib/auth-th
 import { verifyBotCheck } from "@/lib/bot-check";
 
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters.").max(72);
+const emailSchema = z.string().trim().toLowerCase().email().max(254);
 
-function getAuthMode(): "password" | "sms_otp" {
-  const v = (process.env["AUTH_MODE"] || process.env["VITE_AUTH_MODE"] || "password").toLowerCase();
-  return v === "sms_otp" ? "sms_otp" : "password";
+function getAuthMode(): "email" | "sms_otp" | "password" {
+  const v = (process.env["AUTH_MODE"] || process.env["VITE_AUTH_MODE"] || "email").toLowerCase();
+  if (v === "sms_otp" || v === "password" || v === "email") return v;
+  return "email";
+}
+
+/**
+ * Local development only: Supabase's local SMTP captures OTP emails in Mailpit
+ * instead of delivering them. Never enabled in production builds or against a
+ * hosted Supabase URL.
+ */
+function localMailboxUrl(): string {
+  if (process.env["NODE_ENV"] === "production" || !import.meta.env.DEV) return "";
+  const url = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"] || "";
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url)) return "";
+  return process.env["MAILPIT_URL"] || "http://127.0.0.1:54324";
 }
 
 export const getPublicAuthConfig = createServerFn({ method: "GET" }).handler(async () => {
@@ -19,8 +33,45 @@ export const getPublicAuthConfig = createServerFn({ method: "GET" }).handler(asy
     mode: getAuthMode(),
     turnstileSiteKey:
       process.env["TURNSTILE_SITE_KEY"] || process.env["VITE_TURNSTILE_SITE_KEY"] || "",
+    localMailboxUrl: localMailboxUrl(),
   };
 });
+
+export const getLocalDevOtpCode = createServerFn({ method: "GET" })
+  .inputValidator((d) =>
+    z.object({ email: z.string().max(254), since: z.string().max(40).optional() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const mailboxUrl = localMailboxUrl();
+    if (!mailboxUrl) return { code: null as string | null, mailboxUrl: "" };
+    const parsed = emailSchema.safeParse(data.email);
+    if (!parsed.success) return { code: null as string | null, mailboxUrl };
+    const since = data.since ? Date.parse(data.since) - 2000 : 0;
+    try {
+      const res = await fetch(`${mailboxUrl}/api/v1/messages?limit=20`, {
+        headers: { accept: "application/json" },
+      });
+      if (!res.ok) return { code: null as string | null, mailboxUrl };
+      const list = (await res.json()) as {
+        messages?: Array<{ ID?: string; Created?: string; To?: Array<{ Address?: string }> }>;
+      };
+      for (const msg of list.messages ?? []) {
+        if (!msg.ID) continue;
+        if (msg.Created && Date.parse(msg.Created) < since) continue;
+        if (msg.To?.[0]?.Address?.toLowerCase() !== parsed.data) continue;
+        const detail = await fetch(`${mailboxUrl}/api/v1/message/${encodeURIComponent(msg.ID)}`, {
+          headers: { accept: "application/json" },
+        });
+        if (!detail.ok) continue;
+        const body = (await detail.json()) as { Text?: string; HTML?: string };
+        const match = `${body.Text ?? ""} ${body.HTML ?? ""}`.match(/\b\d{6}\b/);
+        if (match) return { code: match[0] ?? null, mailboxUrl };
+      }
+      return { code: null as string | null, mailboxUrl };
+    } catch {
+      return { code: null as string | null, mailboxUrl };
+    }
+  });
 
 function requestIp() {
   const req = getRequest();
@@ -82,6 +133,202 @@ async function clearFailures(key: string) {
   await supabaseAdmin.from("auth_throttle").delete().eq("key", key);
 }
 
+function isDuplicateIdentityError(message: string) {
+  const msg = (message || "").toLowerCase();
+  return msg.includes("already") || msg.includes("exists") || msg.includes("registered");
+}
+
+function friendlyEmailSendError(err: unknown) {
+  const msg = err instanceof Error ? err.message.toLowerCase() : "";
+  if (msg.includes("rate limit") || msg.includes("too many") || msg.includes("429")) {
+    return "Too many requests. Please wait a few minutes and try again.";
+  }
+  if (msg.includes("quota") || msg.includes("limit exceeded")) {
+    return "Too many requests. Please try again later.";
+  }
+  return "We could not send a code right now. Check your connection and try again.";
+}
+
+export const requestEmailOtp = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        email: z.string(),
+        turnstileToken: z.string().max(2048).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    if (getAuthMode() !== "email") throw new Error("Email sign-in is not enabled.");
+    await verifyBotCheck(data.turnstileToken);
+    const email = emailSchema.parse(data.email);
+    const ip = requestIp();
+    await throttle(`email:ip:${ip}`, 10, 3600, 3600);
+    await throttle(`email:regday:${ip}`, 20, 86400, 86400);
+    await throttle(`email:addr:${email}`, 5, 3600, 3600);
+
+    const { createClient } = await import("@supabase/supabase-js");
+    const url = process.env["SUPABASE_URL"];
+    const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+    if (!url || !key) throw new Error("Sign-in is not available right now.");
+    const anon = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await anon.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: true },
+    });
+    if (error) {
+      if (import.meta.env.DEV) console.warn("[requestEmailOtp]", error.message);
+      throw new Error(friendlyEmailSendError(error));
+    }
+    return { ok: true };
+  });
+
+export const assertEmailOtpAllowed = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({ email: z.string(), turnstileToken: z.string().max(2048).default("") }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    if (getAuthMode() !== "email") return { ok: true };
+    await verifyBotCheck(data.turnstileToken);
+    const email = emailSchema.parse(data.email);
+    const ip = requestIp();
+    await throttle(`emailverify:ip:${ip}`, 30, 900, 900);
+    await throttle(`emailverify:addr:${email}`, 15, 900, 900);
+    return { ok: true };
+  });
+
+export const reportEmailOtpFailure = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ email: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const email = emailSchema.safeParse(data.email);
+    const ip = requestIp();
+    await recordFailure(`emailverify:ip:${ip}`, 900);
+    if (email.success) await recordFailure(`emailverify:addr:${email.data}`, 900);
+    return { ok: true };
+  });
+
+export const clearEmailOtpFailures = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ email: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const email = emailSchema.safeParse(data.email);
+    const ip = requestIp();
+    await clearFailures(`emailverify:ip:${ip}`);
+    if (email.success) await clearFailures(`emailverify:addr:${email.data}`);
+    return { ok: true };
+  });
+
+function isShadowEmail(email?: string | null) {
+  return Boolean(email && email.toLowerCase().endsWith("@members.invalid"));
+}
+
+async function emailAlreadyUsed(email: string, excludeUserId?: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: profile } = await supabaseAdmin
+    .from("profiles")
+    .select("id")
+    .ilike("email", email)
+    .maybeSingle();
+  if (profile && profile.id !== excludeUserId) return true;
+  let page = 1;
+  while (true) {
+    const { data } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (data.users.some((u) => u.email?.toLowerCase() === email && u.id !== excludeUserId))
+      return true;
+    if (data.users.length < 1000) break;
+    page++;
+  }
+  return false;
+}
+
+async function anonAuthClient() {
+  const { createClient } = await import("@supabase/supabase-js");
+  const url = process.env["SUPABASE_URL"];
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !key) throw new Error("Sign-in is not available right now.");
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+/** Walk-in shadow accounts can add and verify a real email later (one account per email). */
+export const requestProfileEmailVerification = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z.object({ email: z.string(), turnstileToken: z.string().max(2048).default("") }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    if (getAuthMode() !== "email") throw new Error("Email sign-in is not enabled.");
+    await verifyBotCheck(data.turnstileToken);
+    const email = emailSchema.parse(data.email);
+    const { data: userData } = await context.supabase.auth.getUser();
+    const user = userData.user;
+    if (!user || !isShadowEmail(user.email))
+      throw new Error("Email verification is only available for accounts without an email.");
+    if (await emailAlreadyUsed(email, context.userId))
+      throw new Error("This email address is already registered. Use a different email address.");
+    const ip = requestIp();
+    await throttle(`email:ip:${ip}`, 10, 3600, 3600);
+    await throttle(`email:addr:${email}`, 5, 3600, 3600);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: upErr } = await supabaseAdmin.auth.admin.updateUserById(context.userId, {
+      email,
+      email_confirm: false,
+      user_metadata: { ...(user.user_metadata ?? {}), pending_email: email },
+    });
+    if (upErr) throw new Error(friendlyEmailSendError(upErr));
+    const anon = await anonAuthClient();
+    const { error } = await anon.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: false },
+    });
+    if (error) throw new Error(friendlyEmailSendError(error));
+    return { ok: true };
+  });
+
+export const verifyProfileEmailCode = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z
+      .object({
+        email: z.string(),
+        token: z.string().regex(/^\d{6,8}$/),
+        turnstileToken: z.string().max(2048).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await verifyBotCheck(data.turnstileToken);
+    const email = emailSchema.parse(data.email);
+    const { data: userData } = await context.supabase.auth.getUser();
+    const user = userData.user;
+    if (!user || user.email?.toLowerCase() !== email)
+      throw new Error("Request a code for this email address first.");
+    const ip = requestIp();
+    await throttle(`emailverify:ip:${ip}`, 30, 900, 900);
+    await throttle(`emailverify:addr:${email}`, 15, 900, 900);
+    const anon = await anonAuthClient();
+    const { error } = await anon.auth.verifyOtp({ email, token: data.token, type: "email" });
+    if (error) {
+      await recordFailure(`emailverify:ip:${ip}`, 900);
+      await recordFailure(`emailverify:addr:${email}`, 900);
+      throw new Error("The code or email address is not correct. Check it and try again.");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: upErr } = await supabaseAdmin.auth.admin.updateUserById(context.userId, {
+      email_confirm: true,
+      user_metadata: {
+        ...(user.user_metadata ?? {}),
+        shadow_email: false,
+        pending_email: null,
+      },
+    });
+    if (upErr) throw new Error("Could not finish email verification.");
+    await supabaseAdmin.from("profiles").update({ email }).eq("id", context.userId);
+    await clearFailures(`emailverify:ip:${ip}`);
+    await clearFailures(`emailverify:addr:${email}`);
+    return { ok: true };
+  });
+
 export const registerWithPassword = createServerFn({ method: "POST" })
   .inputValidator((d) =>
     z
@@ -108,7 +355,6 @@ export const registerWithPassword = createServerFn({ method: "POST" })
       .eq("phone", phone)
       .maybeSingle();
     if (existing) {
-      // Generic message (do not reveal existence)
       throw new Error(
         "We could not complete registration. If you already have an account, sign in instead.",
       );
@@ -121,8 +367,7 @@ export const registerWithPassword = createServerFn({ method: "POST" })
     });
     if (error) {
       if (import.meta.env.DEV) console.warn("[registerWithPassword]", error.message);
-      const msg = (error.message || "").toLowerCase();
-      if (msg.includes("already") || msg.includes("exists") || msg.includes("registered")) {
+      if (isDuplicateIdentityError(error.message)) {
         throw new Error(
           "We could not complete registration. If you already have an account, sign in instead.",
         );
@@ -131,6 +376,39 @@ export const registerWithPassword = createServerFn({ method: "POST" })
     }
     await clearFailures(`reg:phone:${phone}`);
     return { ok: true, phone };
+  });
+
+export const assertSmsOtpAllowed = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({ phone: z.string(), turnstileToken: z.string().max(2048).default("") }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    await verifyBotCheck(data.turnstileToken);
+    const phone = normalizePhone(data.phone);
+    const ip = requestIp();
+    await throttle(`smsverify:ip:${ip}`, 30, 900, 900);
+    if (phonePattern.test(phone)) await throttle(`smsverify:phone:${phone}`, 15, 900, 900);
+    return { ok: true };
+  });
+
+export const reportSmsOtpFailure = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ phone: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const phone = normalizePhone(data.phone);
+    const ip = requestIp();
+    await recordFailure(`smsverify:ip:${ip}`, 900);
+    if (phonePattern.test(phone)) await recordFailure(`smsverify:phone:${phone}`, 900);
+    return { ok: true };
+  });
+
+export const clearSmsOtpFailures = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ phone: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    const phone = normalizePhone(data.phone);
+    const ip = requestIp();
+    await clearFailures(`smsverify:ip:${ip}`);
+    if (phonePattern.test(phone)) await clearFailures(`smsverify:phone:${phone}`);
+    return { ok: true };
   });
 
 export const reportPasswordLoginFailure = createServerFn({ method: "POST" })
@@ -159,7 +437,6 @@ export const assertLoginAllowed = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     await verifyBotCheck(data.turnstileToken);
-    if (getAuthMode() !== "password") return { ok: true };
     const phone = normalizePhone(data.phone);
     const ip = requestIp();
     await throttle(`login:ip:${ip}`, 20, 900, 900);
@@ -217,7 +494,6 @@ export const resetMemberPassword = createServerFn({ method: "POST" })
       note: data.reason,
     });
     if (rpcErr) {
-      // password was reset but audit/flag failed - still return temp password but warn
       if (import.meta.env.DEV) console.warn("[resetMemberPassword] audit", rpcErr.message);
     }
     return { tempPassword };
@@ -233,6 +509,8 @@ export const getPasswordChangeRequired = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     setResponseHeader("Cache-Control", "private, no-store");
+    // Password-change gate applies to password-based sign-in modes only.
+    if (getAuthMode() === "sms_otp") return { required: false };
     const { data, error } = await context.supabase
       .from("profiles")
       .select("password_change_required")

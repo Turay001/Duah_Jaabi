@@ -34,4 +34,21 @@ export const dictionary = placeholderDictionary({
   Reject: "Rejeter",
   "Try again": "Réessayer",
   "Go home": "Retour à l'accueil",
+  "Country of residence": "Pays de résidence",
+  "Search for your country": "Rechercher votre pays",
+  "Choose a country": "Choisir un pays",
+  "Choose your country of residence from the list": "Choisir votre pays de résidence dans la liste",
+  "Country calling code": "Indicatif du pays",
+  "Mobile number": "Numéro de téléphone mobile",
+  "Code": "Indicatif",
+  "Language": "Langue",
+  "Loading countries…": "Chargement des pays…",
+  "Loading phone codes…": "Chargement des indicatifs…",
+  "United worldwide": "Unis dans le monde entier",
+  "Members outside Sierra Leone join the International (Diaspora) chapter. Email sign-in works worldwide.":
+    "Les membres hors de la Sierra Leone rejoignent la section Internationale (Diaspora). La connexion par e-mail fonctionne partout dans le monde.",
+  "Assigned automatically from your country of residence.":
+    "Attribué automatiquement selon votre pays de résidence.",
+  "Calling code suggested from your browser language; choose another if needed.":
+    "Indicatif suggéré d'après la langue de votre navigateur ; vous pouvez en choisir un autre.",
 });

@@ -39,7 +39,7 @@ export function SiteHeader() {
         <span>{t("Rooted in culture. Growing together.")}</span>
         <span className="topline-right">
           <span className="tiny-dot" />
-          {t("Sierra Leone")}
+          {t("United worldwide")}
           <span className="top-divider" />
           <select
             className="locale-select"

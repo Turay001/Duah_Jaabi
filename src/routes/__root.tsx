@@ -4,12 +4,14 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { detectSignedIn, subscribeAuthPresence } from "@/lib/auth-presence";
+import { installAuthFetch } from "@/lib/auth-fetch";
 import { MemberSessionContext } from "@/components/member-session";
 import { LocaleProvider, useLocale } from "@/components/locale-provider";
 import { ORG_NAME } from "@/lib/config";
@@ -117,15 +119,58 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+function HomeInlineEnhancements() {
+  const code = `(function(){
+var d=document;
+var m=d.querySelector('.menu-toggle');
+var n=d.querySelector('.main-nav');
+if(m&&n){m.addEventListener('click',function(){var o=n.classList.toggle('is-open');m.setAttribute('aria-label',o?'Close navigation':'Open navigation');m.setAttribute('aria-expanded',String(o));});}
+var loc=d.querySelector('.locale-select');
+if(loc){try{var s=localStorage.getItem('duah-jaabi:locale');if(s)loc.value=s;}catch(e){}
+loc.addEventListener('change',function(){try{localStorage.setItem('duah-jaabi:locale',loc.value);}catch(e){}d.documentElement.lang=loc.value;});}
+try{var signed=false;for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^(sb-.+-auth-token)$/.test(k))continue;var raw=localStorage.getItem(k);if(!raw)continue;try{var p=JSON.parse(raw);if(p&&typeof p.access_token==='string'&&p.access_token){signed=true;break;}}catch(e){}}if(signed){var a=d.querySelector('a.sign-in[href="/login"]');if(a){a.href='/dashboard';a.textContent='My membership';}}}catch(e){}
+if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});});}
+})();`;
+  return <script dangerouslySetInnerHTML={{ __html: code }} />;
+}
+
+function HomeHead() {
+  return (
+    <>
+      <meta charSet="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <link rel="preload" as="image" href="/duah-jaabi-logo.webp" fetchPriority="high" />
+      <link rel="stylesheet" href={appCss} />
+      <title>One community. A shared future. | Duah Jaabi</title>
+      <meta name="author" content="Duah Jaabi" />
+      <meta name="theme-color" content="#17583d" />
+      <meta
+        name="description"
+        content="Join Duah Jaabi, a Fullah community association in Sierra Leone. Together for unity, culture and progress."
+      />
+      <meta property="og:title" content="One community. A shared future. | Duah Jaabi" />
+      <meta
+        property="og:description"
+        content="Join Duah Jaabi, a Fullah community association in Sierra Leone. Together for unity, culture and progress."
+      />
+      <meta property="og:type" content="website" />
+      <meta name="twitter:card" content="summary_large_image" />
+      <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32" />
+      <link rel="manifest" href="/manifest.webmanifest" />
+      <link rel="apple-touch-icon" href="/icon-192.png" />
+    </>
+  );
+}
+
 function RootShell({ children }: { children: ReactNode }) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const isHome = pathname === "/";
   return (
     <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
+      <head>{isHome ? <HomeHead /> : <HeadContent />}</head>
       <body>
         {children}
-        <Scripts />
+        {isHome ? <HomeInlineEnhancements /> : <Scripts />}
       </body>
     </html>
   );
@@ -151,6 +196,7 @@ function LocalizedLayout() {
   const [signedIn, setSignedIn] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    installAuthFetch();
     const refresh = () => {
       setSignedIn(detectSignedIn());
       setReady(true);

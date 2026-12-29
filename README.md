@@ -1,7 +1,7 @@
 # Duah Jaabi — Milestone 1
 
 Low-bandwidth, mobile-first membership platform for the Fullah community
-association in Sierra Leone. Milestone 1 covers verified digital membership,
+association, rooted in Sierra Leone and open to members worldwide. Milestone 1 covers verified digital membership,
 chapter-based review, a verifiable offline-capable membership card, and
 privacy-controlled optional profile data. The milestone target is 1,000 verified
 active members in 12 months.
@@ -14,16 +14,30 @@ Vitest + jsdom and Playwright. Target runtime: Cloudflare (Nitro).
 
 - **Public pages**: `/` (live verified member count), `/about`, `/privacy`,
   `/terms`, `/login`, `/register`.
-- **Registration**: phone OTP sign-in (`+232` normalized), step-by-step details
-  with saved draft, passport photo compression to WebP, signed declaration with
-  typed full name, terms/privacy opt-ins, and guardian consent for under-18s.
+- **Registration (public `/register` and member "Complete your profile")**:
+  primary worldwide sign-in uses email + 6-digit one-time code
+  (`AUTH_MODE=email`), avoiding paid international SMS; `sms_otp` remains
+  supported for a later upgrade. Phone is required via a country calling-code
+  picker and stored in E.164 (no forced default country; lightweight
+  digit/length validation). Required searchable "Country of residence": Sierra
+  Leone residents choose one of the 16 district chapters; residents of all
+  other countries join `International (Diaspora)` (`INT`) with their own admins.
+  Step-by-step details with saved draft, passport photo compression to WebP,
+  signed declaration with typed full name, terms/privacy opt-ins, and guardian
+  consent for under-18s. Admin sign-in, `/admin`, and admin walk-in are
+  unchanged (`+232` default, chapter-scoped AAL2).
+- **Contact check**: chapter admin records phone/message contact confirmation
+  before approval (or logs an explicit override reason).
 - **Walk-in paper-form enrollment** (`/admin/walk-in`): chapter admin creates the
   member account after AAL2, uploads the passport photo and signed paper form,
-  and records the paper form number/date; same-phone OTP sign-in works afterwards.
+  and records the paper form number/date; shows a one-time temporary password,
+  forces a password change on first sign-in, and allows adding/verifying a real
+  email later (`sms_otp` mode uses the same phone for OTP sign-in).
 - **Chapter administration** (`/admin`): TOTP (AAL2) gate, approval queue,
   reject with a reason shown to the member, membership ID issuance, fee
   recording, suspend/reinstate/revoke, chapter branch-code editing, growth
-  stats and append-only recent activity.
+  stats and append-only recent activity. Super admins can also create
+  country/city chapters via the audited `create_chapter` RPC without code changes.
 - **Member dashboard** (`/dashboard`): status, digital card with QR verification
   link, PNG card download, print view, data export, deletion request, and
   optional encrypted profile (`/profile`, sections A–F).
@@ -38,7 +52,8 @@ Vitest + jsdom and Playwright. Target runtime: Cloudflare (Nitro).
   `src/lib/i18n`. Locale dictionaries (`kri`, `ff`, `fr`) are lazy-loaded from
   the topline language switcher; unreviewed strings stay in English rather than
   publishing unchecked community-language translations. `kri` and `ff` are
-  identity placeholders today, and `fr` falls back to English.
+  identity placeholders today, and `fr` falls back to English. A visible
+  language switch is available on `/register`.
 - **Data saver**: toggle in the topline reduces decorative imagery.
 
 ## Architecture and privacy model
@@ -74,19 +89,24 @@ npx supabase start
 npx supabase db reset
 node scripts/seed.mjs
 cp .env.example .env   # fill values from `npx supabase status -o json` and generate two random secrets
-bun run dev            # http://127.0.0.1:8080
+bun run dev            # http://127.0.0.1:8080 (set PORT=8090 if 8080 is occupied, e.g. by Docker Desktop)
 ```
 
-Local test phone OTP code is `123456` for the numbers listed in
-`supabase/config.toml`. `scripts/seed.mjs` and the access-rule/E2E suites
-hard-fail if pointed at a non-local Supabase URL.
+On Windows PowerShell: `$env:PORT=8090; bun run dev` (or `npm run dev`).
+
+In local `email` mode, 6-digit codes are delivered to Mailpit at
+`http://127.0.0.1:54324`; in local `sms_otp` mode the test code is `123456` for
+the numbers listed in `supabase/config.toml`. Set `TURNSTILE_DISABLED=1` for
+local development only (production fails closed without Turnstile keys).
+`scripts/seed.mjs` and the access-rule/E2E suites hard-fail if pointed at a
+non-local Supabase URL.
 
 ### Checks
 
 ```sh
 bunx tsc --noEmit
 bun run test                          # Vitest unit tests
-bun run test:rls                      # 87 access-rule tests against real local Supabase
+bun run test:rls                      # 93 access-rule tests against real local Supabase
 bun run build                         # client + SSR + Nitro Cloudflare build
 python scripts/perf-budget.py         # Moto G4 / Fast 3G measured budget
 python tests/e2e/local_flow.py        # real local Supabase Playwright E2E (360px)
@@ -117,21 +137,24 @@ SDK are lazy-loaded and excluded from the initial shell and SW precache.
 
 ## Deploy (live Supabase + Cloudflare)
 
-Owner-only steps, including Twilio SMS setup, migrations, secrets and
-verification, are in [`docs/go-live-checklist.md`](docs/go-live-checklist.md).
+Owner-only steps, including custom SMTP, branded email OTP template, migrations,
+secrets and verification, are in [`docs/go-live-checklist.md`](docs/go-live-checklist.md).
 
-1. Configure a real SMS provider (Twilio / Twilio Verify) in the hosted
-   Supabase Dashboard > Authentication > Providers > Phone, and enable TOTP MFA.
+1. Configure custom SMTP and the branded 6-digit email OTP template in the hosted
+   Supabase Dashboard (the built-in email service is not sufficient for launch)
+   for primary worldwide email sign-in, and enable TOTP MFA. SMS OTP
+   (`sms_otp`) is kept for a later upgrade.
 2. Link and push `supabase/migrations/` to the hosted project; regenerate
    `src/integrations/supabase/types.ts` from the hosted schema.
-3. Set public `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` for the
-   production build, and server-only `SUPABASE_URL`,
-   `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CARD_SIGNING_KEY`,
-   `MEMBER_ENCRYPTION_KEY` as Cloudflare secrets.
+3. Set public `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` /
+   `VITE_AUTH_MODE=email` / `VITE_TURNSTILE_SITE_KEY` for the production build,
+   and server-only `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_MODE=email`, `CARD_SIGNING_KEY`,
+   `MEMBER_ENCRYPTION_KEY`, `TURNSTILE_SECRET_KEY` as Cloudflare secrets.
 4. Confirm both storage buckets (`member-photos`, `paper-forms`) are private,
    create the first `super_admin` with TOTP (AAL2), and smoke-test on real phones.
 
-Never commit `.env`, tokens, passwords, or Twilio credentials to the repo.
+Never commit `.env`, tokens, passwords, or SMTP/Turnstile credentials to the repo.
 
 ## Before public launch (owner review)
 

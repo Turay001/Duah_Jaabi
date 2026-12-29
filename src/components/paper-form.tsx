@@ -18,19 +18,35 @@ import {
   type SectionId,
 } from "@/lib/paper-form-core";
 import { RadioGroup, SectionCard, SelectField, TextField } from "@/components/paper-form-fields";
+import { chapterForCountry } from "@/lib/registration-core";
 
 const LateSectionContent = lazy(() =>
   import("@/components/paper-sections-late").then((m) => ({ default: m.LateSectionContent })),
+);
+const CountryResidenceField = lazy(() =>
+  import("@/components/country-residence-field").then((m) => ({ default: m.CountryResidenceField })),
+);
+const PhoneCountryField = lazy(() =>
+  import("@/components/phone-country-field").then((m) => ({ default: m.PhoneCountryField })),
 );
 
 type Props = {
   core: CoreFields;
   optional: OptionalFields;
   phone: string;
-  chapters: { id: string; name: string; region?: string | null }[];
+  chapters: {
+    id: string;
+    name: string;
+    region?: string | null;
+    international?: boolean;
+    branch_code?: string;
+  }[];
+  /** Global public registration / member profile: country picker, calling codes, dynamic chapter. */
+  countryPicker?: boolean;
   onCoreChange: (patch: Partial<CoreFields>) => void;
   onOptionalChange: (patch: Partial<OptionalFields>) => void;
-  onSaveSection?: (section: SectionId) => Promise<void> | void;
+  onPhoneChange?: (phone: string) => void;
+  onSaveSection?: ((section: SectionId) => Promise<void> | void) | undefined;
   savingSection?: SectionId | null;
   lastSavedSection?: SectionId | null;
   declarationDone?: boolean;
@@ -49,6 +65,7 @@ export function PaperForm({
   chapters,
   onCoreChange,
   onOptionalChange,
+  onPhoneChange,
   onSaveSection,
   savingSection = null,
   lastSavedSection = null,
@@ -58,9 +75,14 @@ export function PaperForm({
   error = "",
   printMode = false,
   printOwn = true,
+  countryPicker = false,
 }: Props) {
   const [open, setOpen] = useState<Set<SectionId>>(new Set(["A", "B"]));
+  const [phoneValue, setPhoneValue] = useState(phone);
   const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (phone) setPhoneValue(phone);
+  }, [phone]);
   const timers = useRef<Partial<Record<SectionId, ReturnType<typeof setTimeout>>>>({});
   const dirty = useRef<Set<SectionId>>(new Set());
 
@@ -279,6 +301,11 @@ export function PaperForm({
     </>
   );
 
+  const isSierraLeone = core.country_of_residence.trim().toLowerCase() === "sierra leone";
+  const internationalChapter = chapters.find((c) => c.international || c.branch_code === "INT");
+  const districtChapters = chapters.filter((c) => !c.international && c.branch_code !== "INT");
+  const showGlobalLocation = countryPicker && Boolean(core.country_of_residence);
+
   const sectionB = (
     <>
       <p className="field-group-num">9.</p>
@@ -294,35 +321,118 @@ export function PaperForm({
         value={core.area_zone}
         onChange={(v) => setCore("B", { area_zone: v })}
       />
-      <SelectField
-        id="chapter_id"
-        label="District"
-        required
-        value={core.chapter_id}
-        options={chapters.map((c) => ({ value: c.id, label: c.name }))}
-        placeholder="Choose your district"
-        onChange={(v) => setCore("B", { chapter_id: v })}
-      />
-      <TextField
-        id="region_display"
-        label="Region"
-        value={chapter?.region ?? ""}
-        readOnly
-        onChange={() => undefined}
-        hint={t("Shown from the selected district.")}
-      />
+      {countryPicker && (
+        <Suspense fallback={<p className="small-note">{t("Loading countries…")}</p>}>
+          <CountryResidenceField
+            value={core.country_of_residence}
+            onChange={(country) =>
+              setCore("B", {
+                country_of_residence: country,
+                chapter_id: chapterForCountry(country, chapters),
+              })
+            }
+          />
+        </Suspense>
+      )}
+      {showGlobalLocation && isSierraLeone ? (
+        <>
+          <SelectField
+            id="chapter_id"
+            label="District"
+            required
+            value={core.chapter_id}
+            options={districtChapters.map((c) => ({ value: c.id, label: c.name }))}
+            placeholder="Choose your district chapter"
+            onChange={(v) => setCore("B", { chapter_id: v })}
+          />
+          <TextField
+            id="region_display"
+            label="Region"
+            value={chapter?.region ?? ""}
+            readOnly
+            onChange={() => undefined}
+            hint={t("Shown from the selected district.")}
+          />
+        </>
+      ) : showGlobalLocation ? (
+        <>
+          <TextField
+            id="chapter_display"
+            label="Chapter"
+            value={internationalChapter?.name ?? ""}
+            readOnly
+            onChange={() => undefined}
+            hint={t("Assigned automatically from your country of residence.")}
+          />
+          <TextField
+            id="residence_district"
+            label="District"
+            value={core.residence_district}
+            onChange={(v) => setCore("B", { residence_district: v })}
+          />
+          <TextField
+            id="residence_region"
+            label="Region"
+            value={core.residence_region}
+            onChange={(v) => setCore("B", { residence_region: v })}
+          />
+        </>
+      ) : !countryPicker ? (
+        <>
+          <SelectField
+            id="chapter_id"
+            label="District"
+            required
+            value={core.chapter_id}
+            options={chapters.map((c) => ({ value: c.id, label: c.name }))}
+            placeholder="Choose your district"
+            onChange={(v) => setCore("B", { chapter_id: v })}
+          />
+          <TextField
+            id="region_display"
+            label="Region"
+            value={chapter?.region ?? ""}
+            readOnly
+            onChange={() => undefined}
+            hint={t("Shown from the selected district.")}
+          />
+        </>
+      ) : null}
       <p className="field-group-num">10.</p>
-      <TextField
-        id="phone-display"
-        label="Phone Number (WhatsApp)"
-        required
-        optional={false}
-        type="tel"
-        value={phone}
-        readOnly
-        onChange={() => undefined}
-        hint={t("Your account phone number (read-only).")}
-      />
+      {countryPicker ? (
+        <Suspense fallback={<p className="small-note">{t("Loading phone codes…")}</p>}>
+          <PhoneCountryField
+            id="phone-display"
+            value={phoneValue}
+            readOnly={Boolean(phone)}
+            onChange={(v) => {
+              setPhoneValue(v);
+              onPhoneChange?.(v);
+              if (!phone) markDirty("B");
+            }}
+          />
+        </Suspense>
+      ) : (
+        <TextField
+          id="phone-display"
+          label="Phone Number (WhatsApp)"
+          required
+          optional={false}
+          type="tel"
+          value={phoneValue}
+          readOnly={Boolean(phone)}
+          onChange={(v) => {
+            setPhoneValue(v);
+            onPhoneChange?.(v);
+            if (!phone) markDirty("B");
+          }}
+          hint={t(
+            phone
+              ? "Your account phone number (read-only)."
+              : "Your phone number (WhatsApp) is required and must be unique.",
+          )}
+        />
+      )}
       <p className="field-group-num">11.</p>
       <TextField
         id="alt_phone"

@@ -4,14 +4,14 @@ Source: the owner's two scanned paper-form pages (page 1 of 2 and page 2 of 2), 
 
 Printed instruction: "Complete in BLOCK LETTERS. Attach one passport-size photograph."
 
-**Name spelling:** the form prints **"Dua Jaabi"** and "DUA JAABI – MEMBERSHIP FORM". The app and spec use **"Duah Jaabi"**. Owner must confirm the official spelling before launch; do not change anything until confirmed.
+**Name spelling (confirmed):** the form prints **"Dua Jaabi"** and "DUA JAABI - MEMBERSHIP FORM". The official name is **"Duah Jaabi"** (confirmed by owner). The app, docs, and code use "Duah Jaabi". The logo image and the transcribed paper-form text in this document are not changed.
 
 ## Storage and visibility key
 - **Public profile**: plain column on `profiles`. Visible to the member and to admins of the member's chapter. Shown in a directory only if the member opts in.
 - **Encrypted**: inside `private_encrypted` (AES-GCM, server-side). Visible only to the member and chapter admins. Never in a directory, export to others, or the public verify page.
 - **Consent**: row in `consent_records`.
 - **Admin**: entered by staff, not the member.
-- Only these block submission: **full name, sex, district/chapter, phone, declaration (with typed name), passport photo**. Everything else is optional.
+- Only these block submission: **full name, sex, country of residence, chapter (one of the 16 Sierra Leone district chapters for residents of Sierra Leone; International (Diaspora) otherwise), phone, declaration (with typed name), passport photo**. Everything else is optional.
 - The public verify page shows only: name, photo, chapter, category, active/revoked/suspended.
 
 ## Header
@@ -45,9 +45,9 @@ Printed instruction: "Complete in BLOCK LETTERS. Attach one passport-size photog
 |---|---|---|---|---|---|---|
 | 9 | Current Residential Address | `address_line` | text | No | **Encrypted** (proposed) | Profile |
 | 9 | Area / Zone | `area_zone` | text | Yes in current app (see notes) | Public profile | 2 |
-| 9 | District | `chapter_id` (district chapter) | one of the 16 districts | **Yes** | Public profile | 2 |
-| 9 | Region | derived from the chapter's region | not entered | n/a | n/a | n/a |
-| 10 | Phone Number (WhatsApp) | `phone` | international format, verified by OTP | **Yes** | Auth + public profile | 1 |
+| 9 | District | `chapter_id` (district chapter for Sierra Leone residents; `residence_district` free text outside Sierra Leone) | one of the 16 districts in Sierra Leone; free text elsewhere | **Yes** (chapter); residence district optional | Public profile | 2 |
+| 9 | Region | derived from the chapter's region in Sierra Leone; `residence_region` free text outside Sierra Leone | not entered in Sierra Leone; free text elsewhere | n/a in Sierra Leone; optional elsewhere | Public profile (outside Sierra Leone) | 2 |
+| 10 | Phone Number (WhatsApp) | `phone` | E.164 with country calling-code picker; verified by email or SMS OTP (public registration), admin contact check confirms it on approval | **Yes** | Auth + public profile | 1 |
 | 11 | Alternative Phone Number | `alt_phone` | phone | No | Public profile, not directory-visible unless `contact_visible` | Profile |
 | 12 | Email Address | `email` | email | No | Public profile, not directory-visible unless `contact_visible` | Profile |
 
@@ -95,7 +95,7 @@ Exact printed text, shown unchanged on the registration step (use a translation 
 
 > I declare that the information above is true and correct. I agree to abide by the constitution, rules and regulations of Duah Jaabi, to promote unity, culture and progress, and to pay my dues as required.
 
-(The printed form says "Duah Jaabi" in this sentence but "Dua Jaabi" in the headings. Use whichever spelling the owner confirms.)
+(The printed form says "Duah Jaabi" in this sentence but "Dua Jaabi" in the headings; the official name is Duah Jaabi.)
 
 | Printed label | Field | Rules | Storage |
 |---|---|---|---|
@@ -123,7 +123,21 @@ No home today for: birth town / district / region / country, nationality, number
 1. **"Area / Zone" appears twice** (items 9 and 23). Treat as one field. Item 9 gives the home address area; item 23 is the branch the member joins. Proposed: one `area_zone`, and the district chapter decides the branch.
 2. **Area / Zone is required in the current app**, but the form does not mark it required and your spec's blocking list does not include it. Proposed: make it optional.
 3. **Encryption of place of birth and residential address** is proposed, because they are personal locations. Tell us if you prefer them visible to chapter admins in the normal member list.
-4. **Spelling**: "Dua Jaabi" (form) or "Duah Jaabi" (spec and app)?
-5. **Phone**: item 10 says "Phone Number (WhatsApp)". The OTP number is treated as this number. Confirm it is always the WhatsApp number.
-6. **Thumbprint**: online members sign by typing their name. Members who cannot write can register through a chapter admin as a walk-in, with a photo of their thumbprinted paper form.
-7. **Registration steps**: keep the four steps. Step 2 collects only the blocking fields plus category, date of birth and photo. Sections A–F go in "Complete your profile", grouped under the form's own headings. 
+4. **Phone**: item 10 says "Phone Number (WhatsApp)". Public registration now uses a country calling-code picker and stores E.164 numbers; in email launch mode the identity is verified by email code and the admin contact check confirms the phone during approval. Admin login and walk-in keep the Sierra Leone (`+232`) default and `normalizePhone` behaviour. Confirm the public number is always the WhatsApp number.
+5. **Thumbprint**: online members sign by typing their name. Members who cannot write can register through a chapter admin as a walk-in, with a photo of their thumbprinted paper form.
+6. **Registration steps**: keep the four steps. Step 2 collects only the blocking fields plus category, date of birth and photo. Sections A–F go in "Complete your profile", grouped under the form's own headings.
+
+## Sierra Leone-specific fields and neutral wording proposals (global registration)
+
+The printed form is Sierra Leone-shaped in several places. **The transcribed wording above is unchanged.** The proposals below apply only to UI labels, help text, defaults and chapter assignment on public `/register` and member "Complete your profile" so members outside Sierra Leone can register without a country-specific format. Admin sign-in, `/admin`, and admin walk-in remain unchanged.
+
+| Transcribed / current Sierra Leone-specific item | Where it appears | Effect on non-Sierra-Leone members | Neutral wording / behaviour proposal (UI only) |
+|---|---|---|---|
+| "District" (item 9) limited to the 16 Sierra Leone districts; `chapter_id` district chapter | Paper form section B; public registration step 2 | A member living outside Sierra Leone has no Sierra Leone district | Keep "District chapter" only when "Country of residence" is Sierra Leone (16 existing district chapters). Outside Sierra Leone, use free-text "District / locality" (`residence_district`) and assign the `International (Diaspora)` chapter (`INT`). |
+| "Region" (item 9), derived from the district chapter | Paper form section B; public registration step 2 | No region equivalent in many countries | Keep derived region inside Sierra Leone; outside Sierra Leone show optional free-text "Region / state / province" (`residence_region`). |
+| "Area / Branch / Zone" (items 9 and 23), treated as one `area_zone` | Paper form sections B and F | Branch implies a local district structure | "Area / zone" for location text; chapter selection carries the branch. Keep the printed item 23 note in `docs/form-field-map.md` unchanged. |
+| "Place of Birth: District" and "Place of Birth: Region" (item 4) | Paper form section A; "Complete your profile" | District/region are administrative divisions in Sierra Leone, not universal | Neutral UI labels: "Place of birth: district / locality" and "Place of birth: region / state / province" (free text, encrypted). Transcribed labels stay as printed above. |
+| Phone format tied to `+232` / leading-zero normalisation, "Sierra Leone's country code is +232" in help text | Admin sign-in/walk-in help; earlier public registration help | Blocks or misroutes `+44`, `+224` and other E.164 numbers | Public registration/profile: "Country calling code" picker + "Phone number (WhatsApp)" with lightweight digit/length validation and E.164 storage; no forced default country (browser-language hint only, always changeable). Admin login/walk-in keep their current `+232` default and help text. |
+| Hard-coded `SLE` fee currency and "Across all 16 districts of Sierra Leone" / "Together, Sierra Leonean" in public copy | Admin fee label, home/about copy | Reads as Sierra-Leone-only | Fee display stays an admin-only Sierra Leone field (`Fee amount received (SLE)`); public registration/profile help uses neutral wording: "United worldwide", "Members outside Sierra Leone join the International (Diaspora) chapter. Email sign-in works worldwide." No hard-coded "Freetown", "SLE" or "+232" in registration labels/help. |
+| No "Country of residence" on the printed form | Added to public registration step 2 (`country_of_residence`) | Needed to decide chapter and residence fields | Required searchable lazy-loaded "Country of residence" list (all countries). Drives chapter assignment: Sierra Leone -> member-chosen district chapter; any other country -> `International (Diaspora)` (`INT`). District admins see only their own chapter; International has its own admins. |
+| Membership ID `DJ-<BRANCHCODE>-<YY>-<0001>` | `membership_cards` | Branch code changes for diaspora and any future country/city chapter | Keep format unchanged. `INT` is used for diaspora members; super admins can create additional chapters by name, region or country and branch code via the audited `create_chapter` RPC without code changes. |

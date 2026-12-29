@@ -28,6 +28,12 @@ sql_paths = ["./seed.sql"]
 enabled = true
 port = 54323
 
+# Local email capture (no real email is sent). Open MAILPIT_URL from
+# `npx supabase status` (local_smtp web UI, default port 54324) to read OTP codes.
+[local_smtp]
+enabled = true
+port = 54324
+
 [storage]
 enabled = true
 file_size_limit = "10MiB"
@@ -48,7 +54,24 @@ enable_signup = true
 enable_anonymous_sign_ins = false
 minimum_password_length = 6
 
+[auth.email]
+# Launch sign-in mode uses email OTP codes. Local mail is captured by the
+# Supabase local mail viewer (see MAILPIT_URL in `npx supabase status`).
+enabled = true
+double_confirm_changes = true
+# Autoconfirm lets both new and existing users get a 6-digit OTP code via the
+# magic_link template (GoTrue sends a signup confirmation link when true).
+enable_confirmations = false
+max_frequency = "1s"
+otp_length = 6
+otp_expiry = 3600
+
+[auth.email.template.magic_link]
+subject = "Your Duah Jaabi sign-in code"
+content_path = "./supabase/templates/magic-link.html"
+
 [auth.rate_limit]
+email_sent = 300
 sms_sent = 300
 sign_in_sign_ups = 300
 token_verifications = 300
@@ -57,7 +80,8 @@ token_verifications = 300
 enabled = true
 enable_confirmations = true
 template = "Your Duah Jaabi verification code is {{ .Code }}"
-max_frequency = "60s"
+# Local only: allow rapid repeat OTPs in local E2E runs; hosted SMS limits apply in production.
+max_frequency = "1s"
 
 # Local only: enables the phone provider so GoTrue accepts OTPs from test_otp below.
 # No real SMS is sent for numbers in test_otp (GoTrue short-circuits before calling the provider).
@@ -85,10 +109,14 @@ verify_enabled = false
 "+23276000001" = "123456"
 "+23276000002" = "123456"
 "+23276000003" = "123456"
+"+23276000004" = "123456"
 "+23277000001" = "123456"
 "+23277000002" = "123456"
 "+23278000001" = "123456"
 "+23274260405" = "123456"
+"+23277000003" = "123456"
+"+23277000004" = "123456"
 
 [edge_runtime]
 enabled = false
+

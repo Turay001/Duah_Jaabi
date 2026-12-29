@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 on:
   push:
@@ -8,6 +8,10 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        auth_mode: [email, sms_otp]
     steps:
       - uses: actions/checkout@v4
 
@@ -32,13 +36,14 @@ jobs:
       - name: Start local Supabase
         run: supabase start
 
-      - name: Configure local environment
+      - name: Configure local environment (${{ matrix.auth_mode }})
         run: |
           STATUS=$(supabase status -o json)
           API_URL=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['API_URL'])")
           ANON_KEY=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['ANON_KEY'])")
           SERVICE_ROLE_KEY=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['SERVICE_ROLE_KEY'])")
           JWT_SECRET=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['JWT_SECRET'])")
+          MAILPIT_URL=$(echo "$STATUS" | python -c "import sys,json; print(json.load(sys.stdin)['MAILPIT_URL'])")
           CARD_SIGNING_KEY=$(openssl rand -hex 32)
           MEMBER_ENCRYPTION_KEY=$(openssl rand -hex 32)
           cat > .env <<EOF
@@ -50,9 +55,9 @@ jobs:
           SUPABASE_JWT_SECRET=$JWT_SECRET
           CARD_SIGNING_KEY=$CARD_SIGNING_KEY
           MEMBER_ENCRYPTION_KEY=$MEMBER_ENCRYPTION_KEY
-          # Existing E2E covers sms_otp flow; password mode is the launch default.
-          AUTH_MODE=sms_otp
-          VITE_AUTH_MODE=sms_otp
+          AUTH_MODE=${{ matrix.auth_mode }}
+          VITE_AUTH_MODE=${{ matrix.auth_mode }}
+          TURNSTILE_DISABLED=1
           EOF
           cp .env .env.local
           echo "SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
@@ -61,6 +66,7 @@ jobs:
           echo "SUPABASE_JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"
           echo "CARD_SIGNING_KEY=$CARD_SIGNING_KEY" >> "$GITHUB_ENV"
           echo "MEMBER_ENCRYPTION_KEY=$MEMBER_ENCRYPTION_KEY" >> "$GITHUB_ENV"
+          echo "MAILPIT_URL=$MAILPIT_URL" >> "$GITHUB_ENV"
 
       - name: Reset database and seed
         run: |
@@ -91,5 +97,5 @@ jobs:
           cat /tmp/app.log
           exit 1
 
-      - name: Playwright local DB E2E (360px)
-        run: python tests/e2e/local_flow.py
+      - name: Playwright local DB E2E (360px, ${{ matrix.auth_mode }})
+        run: python tests/e2e/local_flow.py --auth-mode ${{ matrix.auth_mode }}

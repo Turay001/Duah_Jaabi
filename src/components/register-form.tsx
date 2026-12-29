@@ -1,13 +1,24 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { declaration } from "@/lib/config";
+import { authMode } from "@/lib/auth-mode";
 import { t } from "@/lib/i18n";
+
+const PhoneFields = lazy(() =>
+  import("@/components/phone-login").then((m) => ({ default: m.PhoneFields })),
+);
 import { useMemberSession } from "@/components/member-session";
 import { chapterOptions, draftOptions, dashboardOptions } from "@/lib/member.queries";
-import { emptyRegistration, isMinor } from "@/lib/registration-core";
+import {
+  chapterForCountry,
+  emptyRegistration,
+  isMinor,
+  normalizePhone,
+  phonePattern,
+} from "@/lib/registration-core";
 import { saveRegistration, saveOptionalProfile } from "@/lib/member-api.functions";
 import { PaperForm } from "@/components/paper-form";
 import {
@@ -24,6 +35,9 @@ type Draft = {
   sex?: string | null;
   category?: string | null;
   chapter_id?: string | null;
+  country_of_residence?: string | null;
+  residence_district?: string | null;
+  residence_region?: string | null;
   area_zone?: string | null;
   date_of_birth?: string | null;
   photo_path?: string | null;
@@ -45,6 +59,7 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
   const dashboard = useQuery({ ...dashboardOptions, enabled: signedIn });
   const [details, setDetails] = useState<CoreFields>(emptyRegistration as CoreFields);
   const [optional, setOptional] = useState<OptionalFields>(emptyOptional);
+  const [phoneValue, setPhoneValue] = useState("");
   const [consent, setConsent] = useState({
     terms: false,
     privacy: false,
@@ -59,37 +74,66 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
   const [savingSection, setSavingSection] = useState<SectionId | null>(null);
   const [lastSavedSection, setLastSavedSection] = useState<SectionId | null>(null);
   const [photoUrl, setPhotoUrl] = useState("");
+  const [verifyAction, setVerifyAction] = useState<"continue" | "submit" | null>(null);
+  const [pendingAction, setPendingAction] = useState<"continue" | "submit" | null>(null);
+  const touched = useRef(false);
+  const hydratedFromDraft = useRef(false);
   const queryClient = useQueryClient();
   const save = useServerFn(saveRegistration);
   const saveOptional = useServerFn(saveOptionalProfile);
 
   useEffect(() => {
-    if (draft.data) {
-      const p = draft.data as Draft;
-      setDetails({
-        full_name: p.full_name ?? "",
-        sex: (p.sex ?? "") as CoreFields["sex"],
-        category: (p.category ?? "Ordinary") as CoreFields["category"],
-        chapter_id: p.chapter_id ?? "",
-        area_zone: p.area_zone ?? "",
-        date_of_birth: p.date_of_birth ?? "",
-        photo_path: p.photo_path ?? "",
-      });
-    }
+    if (!draft.data || touched.current || hydratedFromDraft.current) return;
+    hydratedFromDraft.current = true;
+    const p = draft.data as Draft;
+    setDetails({
+      full_name: p.full_name ?? "",
+      sex: (p.sex ?? "") as CoreFields["sex"],
+      category: (p.category ?? "Ordinary") as CoreFields["category"],
+      country_of_residence: p.country_of_residence ?? "",
+      residence_district: p.residence_district ?? "",
+      residence_region: p.residence_region ?? "",
+      chapter_id: p.chapter_id ?? "",
+      area_zone: p.area_zone ?? "",
+      date_of_birth: p.date_of_birth ?? "",
+      photo_path: p.photo_path ?? "",
+    });
+    setPhoneValue(p.phone ?? "");
   }, [draft.data]);
 
   useEffect(() => {
-    if (dashboard.data) {
-      const d = dashboard.data as Dashboard;
-      setOptional(optionalFromProfile(d.profile ?? null, d.privateFields ?? null));
-    }
+    if (!dashboard.data || touched.current) return;
+    const d = dashboard.data as Dashboard;
+    setOptional(optionalFromProfile(d.profile ?? null, d.privateFields ?? null));
   }, [dashboard.data]);
 
-  const setCore = (patch: Partial<CoreFields>) => setDetails((d) => ({ ...d, ...patch }));
-  const setOpt = (patch: Partial<OptionalFields>) => setOptional((o) => ({ ...o, ...patch }));
+  const setCore = (patch: Partial<CoreFields>) => {
+    touched.current = true;
+    setDetails((d) => {
+      const next = { ...d, ...patch };
+      if (patch.country_of_residence !== undefined) {
+        next.chapter_id = chapterForCountry(
+          patch.country_of_residence,
+          chapters as { id: string; international?: boolean; branch_code?: string }[],
+        );
+      }
+      return next;
+    });
+  };
+  const setOpt = (patch: Partial<OptionalFields>) => {
+    touched.current = true;
+    setOptional((o) => ({ ...o, ...patch }));
+  };
+  const onPhoneChange = (value: string) => {
+    touched.current = true;
+    setPhoneValue(value);
+  };
 
   async function upload(file: File) {
-    if (!signedIn) return;
+    if (!signedIn) {
+      setVerifyAction("submit");
+      return;
+    }
     setUploading(true);
     setError("");
     try {
@@ -119,6 +163,9 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
     setSavingSection(section);
     setError("");
     try {
+      if (phoneValue && (!phoneValue.startsWith("+") || !phonePattern.test(phoneValue))) {
+        throw new Error("Enter a valid phone number with its country code.");
+      }
       const { registrationDraftSchema } = await import("@/lib/registration");
       const parsed = registrationDraftSchema.safeParse(details);
       if (!parsed.success) {
@@ -144,6 +191,11 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
           ...optional,
           languages: multiValue(optional.languages, optional.languages_other).join(", "),
           serve_areas: multiValue(optional.serve_areas, optional.serve_areas_other).join(", "),
+          country_of_residence: details.country_of_residence,
+          residence_district: details.residence_district,
+          residence_region: details.residence_region,
+          chapter_id: details.chapter_id,
+          phone: phoneValue,
         },
       } as never);
       await queryClient.invalidateQueries({ queryKey: ["my-draft"] });
@@ -154,6 +206,10 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
   }
 
   async function saveAndContinue() {
+    if (!signedIn) {
+      setVerifyAction("continue");
+      return;
+    }
     setError("");
     setSaving(true);
     try {
@@ -169,6 +225,11 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
 
   async function submit() {
     setError("");
+    const phoneToCheck = normalizePhone(phoneValue);
+    if (!phoneValue.startsWith("+") || !phonePattern.test(phoneToCheck)) {
+      setError("Enter a valid phone number with its country code.");
+      return;
+    }
     const { registrationSchema, consentSchema, consentError } = await import("@/lib/registration");
     const parsed = registrationSchema.safeParse(details);
     if (!parsed.success) {
@@ -185,6 +246,10 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
       setError(problem);
       return;
     }
+    if (!signedIn) {
+      setVerifyAction("submit");
+      return;
+    }
     setSaving(true);
     try {
       // Save latest optional fields too.
@@ -193,6 +258,11 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
           ...optional,
           languages: multiValue(optional.languages, optional.languages_other).join(", "),
           serve_areas: multiValue(optional.serve_areas, optional.serve_areas_other).join(", "),
+          country_of_residence: details.country_of_residence,
+          residence_district: details.residence_district,
+          residence_region: details.residence_region,
+          chapter_id: details.chapter_id,
+          phone: phoneValue,
         },
       } as never);
       await save({ data: { details: parsed.data, consent: c.data, submit: true } });
@@ -206,10 +276,46 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
     }
   }
 
-  const memberPhone =
-    (draft.data as Draft | undefined)?.phone ??
-    (dashboard.data as Dashboard | undefined)?.profile?.phone ??
+  useEffect(() => {
+    if (!signedIn || !pendingAction) return;
+    const action = pendingAction;
+    setPendingAction(null);
+    void (action === "submit" ? submit() : saveAndContinue());
+  }, [signedIn, pendingAction]);
+
+  const lockedPhone =
+    (draft.data as Draft | undefined)?.phone ||
+    (dashboard.data as Dashboard | undefined)?.profile?.phone ||
     "";
+  const memberPhone = phoneValue || lockedPhone;
+
+  const verifyHeading = t(
+    authMode === "email"
+      ? "Verify your email to save your registration."
+      : "Verify your phone to save your registration.",
+  );
+  const verifyPanel = verifyAction ? (
+    <div className="notice" role="region" aria-label={verifyHeading}>
+      <h3 style={{ marginBottom: 8 }}>{verifyHeading}</h3>
+      <p style={{ marginBottom: 12 }}>
+        {t("Your details stay on this page until you verify, then they are saved automatically.")}
+      </p>
+      <Suspense fallback={<p>{t("Loading…")}</p>}>
+        <PhoneFields
+          global
+          initialPhone={memberPhone}
+          onVerified={() => {
+            const action = verifyAction;
+            setVerifyAction(null);
+            setPendingAction(action);
+          }}
+        />
+      </Suspense>
+      <button type="button" className="subtle-button" onClick={() => setVerifyAction(null)}>
+        {t("Cancel")}
+      </button>
+    </div>
+  ) : null;
 
   return (
     <>
@@ -223,7 +329,9 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
           <h2>{t("Tell us a little about yourself")}</h2>
           <p>
             {t(
-              "These details follow the Duah Jaabi paper form. Required fields are marked. Your progress saves as you move between sections.",
+              signedIn
+                ? "These details follow the Duah Jaabi paper form. Required fields are marked. Your progress saves as you move between sections."
+                : "These details follow the Duah Jaabi paper form. Required fields are marked. Your details stay on this page until you verify, then they are saved automatically.",
             )}
           </p>
           {draft.data?.status === "REJECTED" && (
@@ -235,16 +343,27 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
           <PaperForm
             core={details}
             optional={optional}
-            phone={memberPhone}
-            chapters={chapters as { id: string; name: string; region?: string | null }[]}
+            phone={lockedPhone}
+            chapters={
+              chapters as {
+                id: string;
+                name: string;
+                region?: string | null;
+                international?: boolean;
+                branch_code?: string;
+              }[]
+            }
+            countryPicker
             onCoreChange={setCore}
             onOptionalChange={setOpt}
-            onSaveSection={(s) => persistSection(s)}
+            onPhoneChange={onPhoneChange}
+            onSaveSection={signedIn ? (s) => persistSection(s) : undefined}
             savingSection={savingSection}
             lastSavedSection={lastSavedSection}
             declarationDone={false}
             error=""
           />
+          {verifyPanel}
           <div className="form-actions">
             <Link to="/" className="subtle-button">
               {t("Return home")}
@@ -353,6 +472,7 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
               </label>
             </>
           )}
+          {verifyPanel}
           <div className="form-actions">
             <button
               className="subtle-button"
@@ -372,7 +492,7 @@ export function RegisterSteps({ current }: { current: 2 | 3 | 4 }) {
           <h2>{t("You’ve taken the first step")}</h2>
           <p>
             {t(
-              "Your registration is pending review by your district chapter. Your membership card will appear on your dashboard after approval.",
+              "Your registration is pending review by your chapter. Your membership card will appear on your dashboard after approval.",
             )}
           </p>
           <span className="status-pill">
