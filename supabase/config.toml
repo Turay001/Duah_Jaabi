@@ -116,7 +116,16 @@ verify_enabled = false
 "+23274260405" = "123456"
 "+23277000003" = "123456"
 "+23277000004" = "123456"
+"+23276200005" = "123456"
+"+23276200006" = "123456"
+"+23276200007" = "123456"
+"+23276200008" = "123456"
 
 [edge_runtime]
+enabled = false
+
+[analytics]
+# Vector log shipping is unused in local development and CI; disabling it keeps
+# the local stack smaller and avoids running an extra Vector container.
 enabled = false
 

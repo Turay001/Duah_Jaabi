@@ -2,18 +2,49 @@
 /**
  * Seeds a local/dev Supabase project with demo data.
  *
- * Requires env vars (never printed):
+ * Requires env vars (never printed; falls back to reading .env / .env.local):
  * - SUPABASE_URL
  * - SUPABASE_SERVICE_ROLE_KEY
+ * - CARD_SIGNING_KEY (optional; enables real verifiable card tokens for seeded cards)
  *
  * Usage:
  *   node scripts/seed.mjs
  */
 import { createClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
-const url = process.env.SUPABASE_URL;
-const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
+function readDotEnv(file) {
+  try {
+    const out = {};
+    for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+      if (!m || m[1].startsWith("#")) continue;
+      let value = m[2];
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      out[m[1]] = value;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+const fileEnv = {
+  ...readDotEnv(path.resolve(".env")),
+  ...readDotEnv(path.resolve(".env.local")),
+};
+const env = (key) => process.env[key] || fileEnv[key] || "";
+
+const url = env("SUPABASE_URL");
+const serviceRole = env("SUPABASE_SERVICE_ROLE_KEY");
+const signingKey = env("CARD_SIGNING_KEY");
 if (!url || !serviceRole) {
   console.error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.");
   process.exit(1);
@@ -25,7 +56,7 @@ try {
   console.error("SUPABASE_URL is not a valid URL.");
   process.exit(1);
 }
-if (host !== "127.0.0.1" && host !== "localhost") {
+if (host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]") {
   console.error(
     "Refusing to seed a non-local Supabase project. Seed is for local development only.",
   );
@@ -36,7 +67,22 @@ const supabase = createClient(url, serviceRole, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
+function sha256Hex(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+async function cardTokenAndHash(cardId) {
+  if (!signingKey) {
+    const fallback = crypto.randomBytes(32).toString("hex");
+    return { tokenHash: sha256Hex(fallback) };
+  }
+  const signature = crypto.createHmac("sha256", signingKey).update(cardId).digest("hex");
+  const token = `${cardId}.${signature}`;
+  return { tokenHash: sha256Hex(token) };
+}
+
 async function ensureUser({ email, phone, password, role, chapterId }) {
+  let user = null;
   const { data, error } = await supabase.auth.admin.createUser({
     email,
     phone,
@@ -46,22 +92,82 @@ async function ensureUser({ email, phone, password, role, chapterId }) {
     user_metadata: { seeded: true },
   });
   if (error) {
-    // If user exists, try to find it.
     const { data: list } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    const existing = list?.users?.find((u) => u.email === email || u.phone === phone);
+    const existing = list?.users?.find(
+      (u) =>
+        (email && u.email?.toLowerCase() === email.toLowerCase()) ||
+        (phone && (u.phone === phone || u.phone === phone.replace(/^\+/, ""))),
+    );
     if (!existing) throw error;
-    return existing;
+    user = existing;
+  } else {
+    user = data.user;
   }
-  const user = data.user;
+
   if (role) {
-    const { error: roleErr } = await supabase.from("user_roles").upsert({
-      user_id: user.id,
-      role,
-      chapter_id: chapterId ?? null,
-    });
-    if (roleErr) throw roleErr;
+    let q = supabase.from("user_roles").select("id").eq("user_id", user.id).eq("role", role);
+    q = chapterId ? q.eq("chapter_id", chapterId) : q.is("chapter_id", null);
+    const { data: existingRoles, error: readErr } = await q.limit(1);
+    if (readErr) throw readErr;
+    if (!existingRoles?.length) {
+      const { error: roleErr } = await supabase.from("user_roles").insert({
+        user_id: user.id,
+        role,
+        chapter_id: chapterId ?? null,
+      });
+      if (roleErr) throw roleErr;
+    }
   }
+
+  const { error: baseProfileErr } = await supabase.from("profiles").upsert(
+    {
+      id: user.id,
+      phone,
+    },
+    { onConflict: "id" },
+  );
+  if (baseProfileErr) throw baseProfileErr;
+
   return user;
+}
+
+const SEED_WEBP = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
+
+async function seedProfileAndCard(user, profileFields, cardSpec) {
+  const photoPath = `${user.id}/seed-photo.webp`;
+  const { error: uploadErr } = await supabase.storage
+    .from("member-photos")
+    .upload(photoPath, SEED_WEBP, { contentType: "image/webp", upsert: true });
+  if (uploadErr) throw uploadErr;
+
+  const { error: pErr } = await supabase.from("profiles").upsert(
+    {
+      id: user.id,
+      sex: "Female",
+      category: "Ordinary",
+      country_of_residence: "Sierra Leone",
+      photo_path: photoPath,
+      date_of_birth: "1992-04-15",
+      ...profileFields,
+    },
+    { onConflict: "id" },
+  );
+  if (pErr) throw pErr;
+
+  if (cardSpec) {
+    const { tokenHash } = await cardTokenAndHash(cardSpec.id);
+    const { error: cErr } = await supabase.from("membership_cards").upsert(
+      {
+        id: cardSpec.id,
+        member_id: user.id,
+        membership_id: cardSpec.membershipId,
+        token_hash: tokenHash,
+        revoked_at: cardSpec.revoked ? new Date().toISOString() : null,
+      },
+      { onConflict: "member_id" },
+    );
+    if (cErr) throw cErr;
+  }
 }
 
 async function main() {
@@ -106,44 +212,133 @@ async function main() {
   });
 
   // Mark demo member as approved with a card for local testing.
-  const memberId = member.id;
-  const token = crypto.randomBytes(32).toString("hex");
-  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-  const { error: pErr } = await supabase.from("profiles").upsert({
-    id: memberId,
-    full_name: "Demo Member",
-    phone: "+23276000003",
-    sex: "Female",
-    category: "Ordinary",
-    chapter_id: waU.id,
-    area_zone: "Freetown",
-    status: "APPROVED",
-    photo_path: null,
-  });
-  if (pErr) throw pErr;
-
   const year = new Date().getFullYear();
   const { error: seqErr } = await supabase.from("card_sequences").upsert({
     chapter_id: waU.id,
     year,
-    next_number: 2,
+    next_number: 10,
   });
   if (seqErr) throw seqErr;
 
-  const { error: cErr } = await supabase.from("membership_cards").upsert({
-    id: crypto.randomUUID(),
-    member_id: memberId,
-    membership_id: `DJ-WAU-${String(year).slice(-2)}-0001`,
-    token_hash: tokenHash,
-  });
-  if (cErr && !String(cErr.message).includes("duplicate")) throw cErr;
+  await seedProfileAndCard(
+    member,
+    {
+      full_name: "Demo Member",
+      phone: "+23276000003",
+      chapter_id: waU.id,
+      area_zone: "Freetown",
+      status: "APPROVED",
+    },
+    {
+      id: "d0000000-0000-4000-8000-000000000001",
+      membershipId: `DJ-WAU-${String(year).slice(-2)}-0001`,
+      revoked: false,
+    },
+  );
+
+  // Extra member states for QA / link checks / functional walkthroughs.
+  // Phone numbers use dedicated local test_otp entries (never used by local_flow.py).
+  const extraStates = [
+    {
+      key: "pending",
+      email: "pending@example.com",
+      phone: "+23276200005",
+      fullName: "Pending Person",
+      profile: { status: "PENDING" },
+      card: null,
+    },
+    {
+      key: "rejected",
+      email: "rejected@example.com",
+      phone: "+23276200006",
+      fullName: "Rejected Person",
+      profile: {
+        status: "REJECTED",
+        rejection_reason: "Sample review note: please confirm your residential area.",
+      },
+      card: null,
+    },
+    {
+      key: "suspended",
+      email: "suspended@example.com",
+      phone: "+23276200007",
+      fullName: "Suspended Person",
+      profile: { status: "SUSPENDED" },
+      card: {
+        id: "d0000000-0000-4000-8000-000000000007",
+        membershipId: `DJ-WAU-${String(year).slice(-2)}-0002`,
+        revoked: false,
+      },
+    },
+    {
+      key: "revoked",
+      email: "revoked@example.com",
+      phone: "+23276200008",
+      fullName: "Revoked Person",
+      profile: { status: "APPROVED" },
+      card: {
+        id: "d0000000-0000-4000-8000-000000000008",
+        membershipId: `DJ-WAU-${String(year).slice(-2)}-0003`,
+        revoked: true,
+      },
+    },
+  ];
+
+  for (const item of extraStates) {
+    const user = await ensureUser({
+      email: item.email,
+      phone: item.phone,
+      password: "Password123!",
+      role: "member",
+      chapterId: null,
+    });
+    await seedProfileAndCard(
+      user,
+      {
+        full_name: item.fullName,
+        phone: item.phone,
+        chapter_id: waU.id,
+        area_zone: "Freetown",
+        ...item.profile,
+      },
+      item.card,
+    );
+  }
+
+  // Record non-secret QA account identifiers locally (gitignored node_modules cache).
+  try {
+    const outDir = path.resolve("node_modules", ".cache", "duah-qa");
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(outDir, "seed-users.json"),
+      JSON.stringify(
+        {
+          generatedAt: new Date().toISOString(),
+          accounts: {
+            superAdmin: { email: "superadmin@example.com", phone: "+23276000001" },
+            districtAdminWau: { email: "districtadmin@example.com", phone: "+23276000002" },
+            memberApproved: { email: "member@example.com", phone: "+23276000003" },
+            districtAdminBo: { email: "boadmin@example.com", phone: "+23276000004" },
+            pending: { email: "pending@example.com", phone: "+23276200005" },
+            rejected: { email: "rejected@example.com", phone: "+23276200006" },
+            suspended: { email: "suspended@example.com", phone: "+23276200007" },
+            revoked: { email: "revoked@example.com", phone: "+23276200008" },
+          },
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+  } catch {
+    // Metadata file is optional; never fail seeding for it.
+  }
 
   console.log("Seed complete.");
   console.log(
-    "Demo accounts: superadmin@example.com / districtadmin@example.com / member@example.com",
+    "Demo accounts: superadmin@example.com / districtadmin@example.com / member@example.com (+ pending, rejected, suspended, revoked states)",
   );
   console.log("Local test phone OTP code (config.toml): 123456");
-  console.log("NOTE: card token was generated locally for seed only and not printed.");
 }
 
 main().catch((e) => {
