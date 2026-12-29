@@ -56,16 +56,10 @@ export function SiteHeader() {
         </span>
       </div>
       <header className="site-header">
-        <Link to="/" aria-label="Duah Jaabi home" className="brand">
-          <img
-            src={logo.url}
-            alt="Duah Jaabi — Unity, Culture, Progress"
-            width="121"
-            height="81"
-            fetchPriority="high"
-          />
+        <Link to="/" aria-label={t("Duah Jaabi home")} className="brand">
+          <img src={logo.url} alt="Duah Jaabi" width="121" height="81" fetchPriority="high" />
         </Link>
-        <nav className={open ? "main-nav is-open" : "main-nav"} aria-label="Main navigation">
+        <nav className={open ? "main-nav is-open" : "main-nav"} aria-label={t("Main navigation")}>
           <Link to="/" activeProps={{ className: "active" }} activeOptions={{ exact: true }}>
             {t("Home")}
           </Link>
@@ -112,8 +106,10 @@ export function SiteHeader() {
             {t("Become a member")} <ArrowUpRight size={15} />
           </Link>
           <button
+            type="button"
             className="menu-toggle"
-            aria-label={open ? "Close navigation" : "Open navigation"}
+            aria-label={open ? t("Close navigation") : t("Open navigation")}
+            aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
             {open ? <X /> : <Menu />}

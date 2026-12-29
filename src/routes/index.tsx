@@ -85,7 +85,8 @@ function Home() {
         <div className="growth-progress">
           <div>
             <strong>
-              {count === null ? "\u2014" : count.toLocaleString()} <span>{t("verified members")}</span>
+              {count === null ? "\u2014" : count.toLocaleString()}{" "}
+              <span>{t("verified members")}</span>
             </strong>
             <span>
               {t("Our goal")} <b>1,000</b>
@@ -102,7 +103,7 @@ function Home() {
             )}
           </small>
         </div>
-        <Link to="/register" className="growth-link" aria-label="Join the community">
+        <Link to="/register" className="growth-link" aria-label={t("Join the community")}>
           <ArrowUpRight size={25} />
         </Link>
       </section>

@@ -40,8 +40,8 @@ export const dictionary = placeholderDictionary({
   "Choose your country of residence from the list": "Choisir votre pays de résidence dans la liste",
   "Country calling code": "Indicatif du pays",
   "Mobile number": "Numéro de téléphone mobile",
-  "Code": "Indicatif",
-  "Language": "Langue",
+  Code: "Indicatif",
+  Language: "Langue",
   "Loading countries…": "Chargement des pays…",
   "Loading phone codes…": "Chargement des indicatifs…",
   "United worldwide": "Unis dans le monde entier",
@@ -51,4 +51,73 @@ export const dictionary = placeholderDictionary({
     "Attribué automatiquement selon votre pays de résidence.",
   "Calling code suggested from your browser language; choose another if needed.":
     "Indicatif suggéré d'après la langue de votre navigateur ; vous pouvez en choisir un autre.",
+  "UNITY IS WHERE WE BEGIN": "L'unité est notre point de départ",
+  "One community.": "Une communauté.",
+  "A shared": "Un avenir",
+  "future.": "partagé.",
+  "Connecting the Fullah community across Sierra Leone. Together, we preserve our culture, support one another, and create opportunities for generations to come.":
+    "Ensemble, nous relions la communauté Fullah à travers la Sierra Leone : nous préservons notre culture, nous nous entraidons et nous créons des opportunités pour les générations futures.",
+  "Discover our story": "Découvrir notre histoire",
+  "A simple sign-up. A lifelong connection.": "Une inscription simple. Un lien pour la vie.",
+  "Your information stays private.": "Vos informations restent confidentielles.",
+  "OUR NEXT CHAPTER STARTS WITH YOU": "NOTRE PROCHAIN CHAPITRE COMMENCE AVEC VOUS",
+  "1,000 members. One united community.": "1 000 membres. Une communauté unie.",
+  "verified members": "membres vérifiés",
+  "Our goal": "Notre objectif",
+  "Every member brings us closer. Be part of the journey.":
+    "Chaque membre nous rapproche. Faites partie de l'aventure.",
+  "OUR ROOTS. OUR RESPONSIBILITY.": "NOS RACINES. NOTRE RESPONSABILITÉ.",
+  "Stronger together,": "Plus forts ensemble,",
+  "in every way that matters.": "dans tout ce qui compte.",
+  "Duah Jaabi is more than an association. It is a commitment to the development and transformation of our community — with culture at our heart and progress in our hands.":
+    "Duah Jaabi est plus qu'une association. C'est un engagement pour le développement et la transformation de notre communauté — avec la culture au cœur et le progrès entre nos mains.",
+  "Preserve our culture": "Préserver notre culture",
+  "Keep our language, traditions and heritage alive. Share what makes us who we are with the next generation.":
+    "Gardons vivants notre langue, nos traditions et notre patrimoine. Transmettons à la prochaine génération ce qui fait de nous ce que nous sommes.",
+  "Stand by each other": "S'entraider",
+  "Find belonging in a community that cares. Build meaningful connections and support one another through life.":
+    "Trouvez votre place dans une communauté bienveillante. Créez des liens solides et soutenez-vous tout au long de la vie.",
+  "Build a better tomorrow": "Bâtir un meilleur avenir",
+  "Bring your skills, ideas and energy. Together, we can open doors and create lasting change for our community.":
+    "Apportez vos compétences, vos idées et votre énergie. Ensemble, ouvrons des portes et créons un changement durable pour notre communauté.",
+  "YOUR PLACE IN THE COMMUNITY": "VOTRE PLACE DANS LA COMMUNAUTÉ",
+  "A few small steps.": "Quelques petites étapes.",
+  "A meaningful beginning.": "Un début plein de sens.",
+  "Join from your phone, at your own pace. We keep things simple so everyone can take part.":
+    "Rejoignez-nous depuis votre téléphone, à votre rythme. Nous faisons simple pour que chacun puisse participer.",
+  "Start your membership": "Commencer votre adhésion",
+  "Tell us a little about yourself": "Parlez-nous un peu de vous",
+  "Verify your phone and share a few essential details.":
+    "Vérifiez votre téléphone et partagez quelques informations essentielles.",
+  "Your chapter welcomes you": "Votre section vous accueille",
+  "Your local chapter reviews and approves your membership.":
+    "Votre section locale examine et approuve votre adhésion.",
+  "Carry your community with you": "Gardez votre communauté avec vous",
+  "Receive your digital membership card and stay connected.":
+    "Recevez votre carte de membre numérique et restez connecté.",
+  "WHEREVER YOU ARE, YOU BELONG": "OÙ QUE VOUS SOYEZ, VOUS AVEZ VOTRE PLACE",
+  "Our future has a place for you.": "Notre avenir vous réserve une place.",
+  "Ordinary, Youth, Women or Elder — every voice matters. Every member makes us stronger.":
+    "Ordinaire, Jeunesse, Femmes ou Aînés — chaque voix compte. Chaque membre nous rend plus forts.",
+  "Join Duah Jaabi": "Rejoindre Duah Jaabi",
+  "Across all 16 districts of Sierra Leone": "À travers les 16 districts de la Sierra Leone",
+  "Unity • Culture • Progress": "Unité • Culture • Progrès",
+  "About Duah Jaabi": "À propos de Duah Jaabi",
+  "Member dashboard": "Espace membre",
+  "Member sign in": "Connexion membre",
+  "Made for our community, wherever you are.": "Conçu pour notre communauté, où que vous soyez.",
+  "Open navigation": "Ouvrir la navigation",
+  "Close navigation": "Fermer la navigation",
+  "Main navigation": "Navigation principale",
+  "Duah Jaabi home": "Accueil Duah Jaabi",
+  "Join the community": "Rejoindre la communauté",
+  "Page not found": "Page introuvable",
+  "The page you're looking for doesn't exist or has been moved.":
+    "La page que vous recherchez n'existe pas ou a été déplacée.",
+  "This page didn't load": "Cette page n'a pas pu se charger",
+  "Something went wrong on our end. You can try refreshing or head back home.":
+    "Une erreur est survenue de notre côté. Vous pouvez réessayer ou revenir à l'accueil.",
+  Loading: "Chargement",
+  "Verify membership": "Vérifier une adhésion",
+  "Check a Duah Jaabi membership card": "Vérifier une carte de membre Duah Jaabi",
 });

@@ -15,6 +15,7 @@ import { installAuthFetch } from "@/lib/auth-fetch";
 import { MemberSessionContext } from "@/components/member-session";
 import { LocaleProvider, useLocale } from "@/components/locale-provider";
 import { ORG_NAME } from "@/lib/config";
+import { t } from "@/lib/i18n";
 
 import appCss from "../styles.css?url";
 import { SiteHeader, SiteFooter } from "@/components/site-shell";
@@ -22,23 +23,18 @@ import { reportAppError } from "../lib/error-reporting";
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist or has been moved.
+    <main className="page-main">
+      <div className="auth-state">
+        <h1>404</h1>
+        <p>
+          <strong>{t("Page not found")}</strong>
         </p>
-        <div className="mt-6">
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Go home
-          </Link>
-        </div>
+        <p>{t("The page you're looking for doesn't exist or has been moved.")}</p>
+        <Link className="button" to="/">
+          {t("Go home")}
+        </Link>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -50,33 +46,27 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   }, [error]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
+    <main className="page-main">
+      <div className="auth-state">
+        <h1>{t("This page didn't load")}</h1>
+        <p>{t("Something went wrong on our end. You can try refreshing or head back home.")}</p>
+        <div className="flex flex-wrap gap-2">
           <button
+            type="button"
+            className="button"
             onClick={() => {
-              router.invalidate();
+              void router.invalidate();
               reset();
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Try again
+            {t("Try again")}
           </button>
-          <a
-            href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-          >
-            Go home
-          </a>
+          <Link className="button" to="/">
+            {t("Go home")}
+          </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -121,15 +111,30 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function HomeInlineEnhancements() {
   const code = `(function(){
-var d=document;
-var m=d.querySelector('.menu-toggle');
-var n=d.querySelector('.main-nav');
-if(m&&n){m.addEventListener('click',function(){var o=n.classList.toggle('is-open');m.setAttribute('aria-label',o?'Close navigation':'Open navigation');m.setAttribute('aria-expanded',String(o));});}
-var loc=d.querySelector('.locale-select');
-if(loc){try{var s=localStorage.getItem('duah-jaabi:locale');if(s)loc.value=s;}catch(e){}
-loc.addEventListener('change',function(){try{localStorage.setItem('duah-jaabi:locale',loc.value);}catch(e){}d.documentElement.lang=loc.value;});}
-try{var signed=false;for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^(sb-.+-auth-token)$/.test(k))continue;var raw=localStorage.getItem(k);if(!raw)continue;try{var p=JSON.parse(raw);if(p&&typeof p.access_token==='string'&&p.access_token){signed=true;break;}}catch(e){}}if(signed){var a=d.querySelector('a.sign-in[href="/login"]');if(a){a.href='/dashboard';a.textContent='My membership';}}}catch(e){}
-if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});});}
+var d=document,w=window,VALID=['en','kri','ff','fr'],dict={},texts=[],attrs=[];
+var has=Object.prototype.hasOwnProperty;
+var m=d.querySelector('.menu-toggle'),n=d.querySelector('.main-nav'),loc=d.querySelector('.locale-select');
+var signLink=d.querySelector('a.sign-in'),signed=false;
+try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^(sb-.+-auth-token)$/.test(k))continue;var raw=localStorage.getItem(k);if(!raw)continue;try{var p=JSON.parse(raw);if(p&&typeof p.access_token==='string'&&p.access_token){signed=true;break;}}catch(e){}}}catch(e){}
+if(signed&&signLink){signLink.setAttribute('href','/dashboard');signLink.textContent='My membership';}
+var skip={SCRIPT:1,STYLE:1,NOSCRIPT:1};
+(function walk(el){var kids=el.childNodes;for(var i=0;i<kids.length;i++){var nd=kids[i];if(nd.nodeType===3){if(nd.nodeValue&&nd.nodeValue.trim())texts.push({n:nd,orig:nd.nodeValue});}else if(nd.nodeType===1&&!skip[nd.tagName]){walk(nd);}}})(d.body);
+var labelled=d.querySelectorAll('[aria-label],[placeholder],[title],img[alt]');
+for(var j=0;j<labelled.length;j++){var el=labelled[j];if(el.classList&&el.classList.contains('menu-toggle'))continue;['aria-label','placeholder','title','alt'].forEach(function(a){if(el.hasAttribute(a))attrs.push({el:el,a:a,orig:el.getAttribute(a)});});}
+function menuLabel(o){var k=o?'Close navigation':'Open navigation';return has.call(dict,k)?dict[k]:k;}
+function applyDict(next){
+dict=next||{};
+for(var i=0;i<texts.length;i++){var t0=texts[i];if(signLink&&signLink.contains(t0.n))continue;var mm=/^(\\s*)([\\s\\S]*?)(\\s*)$/.exec(t0.orig);var core=mm[2];t0.n.nodeValue=mm[1]+(has.call(dict,core)?dict[core]:core)+mm[3];}
+for(var j=0;j<attrs.length;j++){var a=attrs[j];a.el.setAttribute(a.a,has.call(dict,a.orig)?dict[a.orig]:a.orig);}
+if(m)m.setAttribute('aria-label',menuLabel(n&&n.classList.contains('is-open')));
+if(signed&&signLink)signLink.textContent=has.call(dict,'My membership')?dict['My membership']:'My membership';
+}
+var cache={en:{}};
+function loadLocale(code){if(cache[code])return Promise.resolve(cache[code]);return fetch('/locales/'+code+'.json',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():{};}).then(function(j){cache[code]=j||{};return cache[code];}).catch(function(){return {};});}
+function selectLocale(code,save){if(VALID.indexOf(code)<0)code='en';if(save){try{localStorage.setItem('duah-jaabi:locale',code);}catch(e){}}d.documentElement.lang=code;if(loc)loc.value=code;return loadLocale(code).then(applyDict);}
+if(m&&n){m.setAttribute('aria-expanded',String(n.classList.contains('is-open')));m.addEventListener('click',function(){var o=n.classList.toggle('is-open');m.setAttribute('aria-label',menuLabel(o));m.setAttribute('aria-expanded',String(o));});d.addEventListener('keydown',function(e){if(e.key==='Escape'&&n.classList.contains('is-open')){n.classList.remove('is-open');m.setAttribute('aria-label',menuLabel(false));m.setAttribute('aria-expanded','false');}});}
+if(loc){loc.addEventListener('change',function(){void selectLocale(loc.value,true);});try{var s=localStorage.getItem('duah-jaabi:locale');if(s&&VALID.indexOf(s)>=0){if(s!=='en')void selectLocale(s,false);else loc.value=s;}}catch(e){}}
+if('serviceWorker' in w){w.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});});}
 })();`;
   return <script dangerouslySetInnerHTML={{ __html: code }} />;
 }
@@ -164,7 +169,9 @@ function HomeHead() {
 
 function RootShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const isHome = pathname === "/";
+  // Pin to the initial load so client navigations from an already-hydrated
+  // route to/from "/" keep <Scripts /> mounted; only a direct "/" load skips JS.
+  const [isHome] = useState(() => pathname === "/");
   return (
     <html lang="en">
       <head>{isHome ? <HomeHead /> : <HeadContent />}</head>
