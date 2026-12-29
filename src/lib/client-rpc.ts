@@ -1,6 +1,12 @@
+import type { AnySerializationAdapter } from "@tanstack/router-core/ssr/client";
+import type { Plugin, SerovalNode } from "seroval";
+
 const SERVER_FUNCTION = Symbol.for("TSS_SERVER_FUNCTION");
 type Win = typeof window & {
-  __TSS_START_OPTIONS__?: { serverFns?: { fetch?: typeof fetch } };
+  __TSS_START_OPTIONS__?: {
+    serverFns?: { fetch?: typeof fetch };
+    serializationAdapters?: AnySerializationAdapter[];
+  };
 };
 
 // Protocol constants re-exported for the server build, which imports them from
@@ -19,9 +25,53 @@ function hasOwnProperties(obj: object) {
   return false;
 }
 
+let pluginsPromise: Promise<Plugin<any, any>[]> | undefined;
+
+// Matches the server's plugin set (start serialization adapters + router default
+// plugins, including $TSR/Error) so thrown server errors and custom types revive
+// into real Error instances and adapters on both sides of the wire.
+function loadPlugins(): Promise<Plugin<any, any>[]> {
+  pluginsPromise ??= import("@tanstack/router-core/ssr/client").then((mod) => {
+    const adapters =
+      (typeof window !== "undefined"
+        ? (window as Win).__TSS_START_OPTIONS__?.serializationAdapters
+        : undefined) ?? [];
+    return [
+      ...adapters.map((adapter) => mod.makeSerovalPlugin(adapter)),
+      ...mod.defaultSerovalDeserializerPlugins,
+    ];
+  });
+  return pluginsPromise;
+}
+
 async function deserializeSerialized(payload: unknown) {
-  const { fromCrossJSON } = await import("seroval");
-  return fromCrossJSON(payload as never, { refs: new Map(), plugins: [] } as never);
+  const [{ fromCrossJSON }, plugins] = await Promise.all([import("seroval"), loadPlugins()]);
+  return fromCrossJSON(payload as SerovalNode, { refs: new Map(), plugins });
+}
+
+function checkResult(value: unknown, response: Response): void {
+  if (value instanceof Error) throw value;
+  if (value && typeof value === "object") {
+    const maybe = value as Record<string, unknown>;
+    if (
+      maybe["isSerializedRedirect"] === true ||
+      ("href" in maybe && "statusCode" in maybe && "headers" in maybe)
+    ) {
+      throw value;
+    }
+    if (maybe["isNotFound"] === true) throw value;
+  }
+  if (!response.ok) {
+    const message =
+      value &&
+      typeof value === "object" &&
+      typeof (value as Record<string, unknown>)["message"] === "string"
+        ? String((value as Record<string, unknown>)["message"])
+        : typeof value === "string" && value
+          ? value
+          : `Request failed (${response.status})`;
+    throw new Error(message);
+  }
 }
 
 async function getResult(response: Response) {
@@ -29,23 +79,13 @@ async function getResult(response: Response) {
   const contentType = response.headers.get("content-type") ?? "";
   const serialized = !!response.headers.get("x-tss-serialized");
   if (serialized && contentType.includes("application/json")) {
-    const result = await deserializeSerialized(await response.json());
-    if (result instanceof Error) throw result;
-    if (result && typeof result === "object") {
-      const maybe = result as Record<string, unknown>;
-      if ("href" in maybe && "statusCode" in maybe && "headers" in maybe) throw result;
-      if ("isNotFound" in maybe && maybe["isNotFound"] === true) throw result;
-    }
+    const result: unknown = await deserializeSerialized(await response.json());
+    checkResult(result, response);
     return result;
   }
   if (contentType.includes("application/json")) {
-    const json = await response.json();
-    if (json && typeof json === "object") {
-      const maybe = json as Record<string, unknown>;
-      if ("href" in maybe && "statusCode" in maybe && "headers" in maybe) throw json;
-      if ("isNotFound" in maybe && maybe["isNotFound"] === true) throw json;
-    }
-    if (!response.ok) throw json;
+    const json: unknown = await response.json();
+    checkResult(json, response);
     return json;
   }
   if (!response.ok) throw new Error(await response.text());
@@ -55,10 +95,10 @@ async function getResult(response: Response) {
 async function serializePayload(first: { data?: unknown; context?: Record<string, unknown> }) {
   let payload: Record<string, unknown> | undefined;
   if (first.data !== undefined) payload = { data: first.data };
-  if (first.context && hasOwnProperties(first.context)) (payload ??= {}).context = first.context;
+  if (first.context && hasOwnProperties(first.context)) (payload ??= {})["context"] = first.context;
   if (!payload) return undefined;
-  const { toJSONAsync } = await import("seroval");
-  return JSON.stringify(await toJSONAsync(payload as never));
+  const [{ toJSONAsync }, plugins] = await Promise.all([import("seroval"), loadPlugins()]);
+  return JSON.stringify(await toJSONAsync(payload, { plugins }));
 }
 
 /**
@@ -66,26 +106,29 @@ async function serializePayload(first: { data?: unknown; context?: Record<string
  * only when a server function response is actually deserialized.
  */
 export function createClientRpc(functionId: string) {
-  const url = `${process.env["TSS_SERVER_FN_BASE"] ?? "/_serverFn/"}${functionId}`;
+  const url = `${globalThis.process?.env?.["TSS_SERVER_FN_BASE"] || "/_serverFn/"}${functionId}`;
   const serverFnMeta = { id: functionId };
   const clientFn = async (...args: unknown[]) => {
-    const startFetch = (window as Win).__TSS_START_OPTIONS__?.serverFns?.fetch ?? fetch;
+    const win = window as Win;
+    const startFetch = win.__TSS_START_OPTIONS__?.serverFns?.fetch ?? fetch;
     const first = (args[0] ?? {}) as {
       method?: string;
       data?: unknown;
       context?: Record<string, unknown>;
       headers?: HeadersInit;
       signal?: AbortSignal;
+      fetch?: typeof fetch;
     };
     const headers = new Headers(first.headers);
     headers.set("x-tsr-serverFn", "true");
     let requestUrl = url;
+    const method = first.method ?? "GET";
     const init: RequestInit & { signal?: AbortSignal } = {
-      method: first.method ?? "GET",
+      method,
       headers,
     };
     if (first.signal) init.signal = first.signal;
-    if (init.method === "GET") {
+    if (method === "GET") {
       const serializedPayload = await serializePayload(first);
       if (serializedPayload !== undefined) {
         const encoded = encodeURIComponent(serializedPayload);
@@ -99,7 +142,7 @@ export function createClientRpc(functionId: string) {
         init.body = body;
       }
     }
-    const response = await startFetch(requestUrl, init);
+    const response = await (first.fetch ?? startFetch)(requestUrl, init);
     return getResult(response);
   };
   return Object.assign(clientFn, {
