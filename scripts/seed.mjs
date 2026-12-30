@@ -14,33 +14,10 @@ import { createClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { assertSafeProjectTarget, envValue, loadEnv } from "./env-guard.mjs";
 
-function readDotEnv(file) {
-  try {
-    const out = {};
-    for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
-      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-      if (!m || m[1].startsWith("#")) continue;
-      let value = m[2];
-      if (
-        (value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'"))
-      ) {
-        value = value.slice(1, -1);
-      }
-      out[m[1]] = value;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-const fileEnv = {
-  ...readDotEnv(path.resolve(".env")),
-  ...readDotEnv(path.resolve(".env.local")),
-};
-const env = (key) => process.env[key] || fileEnv[key] || "";
+const fileEnv = loadEnv();
+const env = (key) => envValue(key, fileEnv);
 
 const url = env("SUPABASE_URL");
 const serviceRole = env("SUPABASE_SERVICE_ROLE_KEY");
@@ -49,17 +26,11 @@ if (!url || !serviceRole) {
   console.error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.");
   process.exit(1);
 }
-let host;
 try {
-  host = new URL(url).hostname;
-} catch {
-  console.error("SUPABASE_URL is not a valid URL.");
-  process.exit(1);
-}
-if (host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]") {
-  console.error(
-    "Refusing to seed a non-local Supabase project. Seed is for local development only.",
-  );
+  const target = assertSafeProjectTarget({ url, fileEnv, label: "Seed" });
+  console.log(`Seed target: ${target.mode}${target.ref ? ` (${target.ref})` : ""}`);
+} catch (e) {
+  console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);
 }
 
