@@ -1,71 +1,49 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
+import {
+  assertSafeProjectTarget,
+  cleanupTestRun,
+  createTestUser,
+  loadTestEnv,
+  makeAdminClient,
+  makeAnonClient,
+  requiredEnv,
+  signInPassword,
+  signInWithAal2,
+  testRunId,
+} from "./helpers";
 
-const url = process.env.SUPABASE_URL;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const anonKey = process.env.SUPABASE_PUBLISHABLE_KEY;
-const jwtSecret = process.env.SUPABASE_JWT_SECRET;
+loadTestEnv();
 
-function assertLocalEnv() {
+const url = process.env.SUPABASE_URL ?? "";
+const anonKey = process.env.SUPABASE_PUBLISHABLE_KEY ?? "";
+const runId = testRunId();
+
+function assertProjectGuard() {
   const missing = [
-    ["SUPABASE_URL", url],
-    ["SUPABASE_SERVICE_ROLE_KEY", serviceKey],
-    ["SUPABASE_PUBLISHABLE_KEY", anonKey],
-    ["SUPABASE_JWT_SECRET", jwtSecret],
+    ["SUPABASE_URL", process.env.SUPABASE_URL],
+    ["SUPABASE_SERVICE_ROLE_KEY", process.env.SUPABASE_SERVICE_ROLE_KEY],
+    ["SUPABASE_PUBLISHABLE_KEY", process.env.SUPABASE_PUBLISHABLE_KEY],
   ]
     .filter(([, value]) => !value)
     .map(([name]) => name);
   expect(
     missing,
-    "Local Supabase variables are required; refusing to skip the access-rule suite",
+    "Supabase variables are required; set staging .env.local or local Supabase env",
   ).toEqual([]);
-  let host = "";
-  try {
-    host = new URL(url!).hostname;
-  } catch {
-    throw new Error("SUPABASE_URL is not a valid URL");
-  }
-  expect(["127.0.0.1", "localhost"], "Access-rule tests may only target local Supabase").toContain(
-    host,
-  );
-}
-
-function jwt(
-  sub: string,
-  role: "authenticated" | "anon" = "authenticated",
-  extra: Record<string, unknown> = {},
-) {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(
-    JSON.stringify({
-      iss: "supabase-demo",
-      role,
-      sub,
-      aud: "authenticated",
-      exp: Math.floor(Date.now() / 1000) + 3600,
-      iat: Math.floor(Date.now() / 1000),
-      ...extra,
-    }),
-  ).toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", jwtSecret!)
-    .update(`${header}.${payload}`)
-    .digest("base64url");
-  return `${header}.${payload}.${sig}`;
+  assertSafeProjectTarget({ label: "Access-rule tests" });
 }
 
 function userClient(token: string) {
-  return createClient(url!, anonKey!, {
+  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_PUBLISHABLE_KEY"), {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
 }
 
 function anonClient() {
-  return createClient(url!, anonKey!, { auth: { persistSession: false, autoRefreshToken: false } });
+  return makeAnonClient();
 }
 
 // All profile columns introduced or aligned with docs/form-field-map.md.
@@ -149,7 +127,7 @@ const NEVER_PUBLIC_FIELDS = [
 // Minimal valid WebP bytes (enough for storage; policy checks run before decoding).
 const TINY_WEBP = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
 
-describe("access rules (real local Supabase)", () => {
+describe("access rules (real Supabase, local or staging)", () => {
   let admin: SupabaseClient;
   let chapterA: string;
   let chapterB: string;
@@ -167,44 +145,39 @@ describe("access rules (real local Supabase)", () => {
   let paperA: string;
   let paperB: string;
 
-  const mkUser = async (phone: string) => {
-    const { data, error } = await admin.auth.admin.createUser({ phone, phone_confirm: true });
-    if (error) {
-      const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-      const existing = list?.users?.find(
-        (u: any) =>
-          u.phone === phone || u.phone === phone.replace(/^\+/, "") || `+${u.phone}` === phone,
-      );
-      if (!existing) throw error;
-      return existing.id as string;
-    }
-    return data.user!.id;
-  };
-
   beforeAll(async () => {
-    assertLocalEnv();
-    admin = createClient(url!, serviceKey!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    assertProjectGuard();
+    admin = makeAdminClient();
     anon = anonClient();
     const chapters = await admin.from("chapters").select("id,name").order("name").limit(2);
     expect(chapters.error).toBeNull();
     chapterA = chapters.data![0].id;
     chapterB = chapters.data![1].id;
 
-    userA = await mkUser("+23270000021");
-    userB = await mkUser("+23270000022");
-    adminA = await mkUser("+23270000023");
-    superAdmin = await mkUser("+23270000024");
+    const uA = await createTestUser(admin, { runId, label: "member-a" });
+    const uB = await createTestUser(admin, { runId, label: "member-b" });
+    const uAdmin = await createTestUser(admin, { runId, label: "district-admin" });
+    const uSuper = await createTestUser(admin, { runId, label: "super-admin" });
+    userA = uA.id;
+    userB = uB.id;
+    adminA = uAdmin.id;
+    superAdmin = uSuper.id;
 
     photoA = `${userA}/passport.webp`;
     photoB = `${userB}/passport.webp`;
     paperA = `${userA}/signed.webp`;
     paperB = `${userB}/signed.webp`;
 
-    memberAToken = jwt(userA);
-    adminAal2 = jwt(adminA, "authenticated", { aal: "aal2" });
-    superAal2 = jwt(superAdmin, "authenticated", { aal: "aal2" });
+    const memberSession = await signInPassword(uA.email, uA.password);
+    memberAToken = memberSession.session.access_token;
+
+    const adminSession = await signInWithAal2(uAdmin.email, uAdmin.password);
+    const { data: adminSessionData } = await adminSession.client.auth.getSession();
+    adminAal2 = adminSessionData.session!.access_token;
+
+    const superSession = await signInWithAal2(uSuper.email, uSuper.password);
+    const { data: superSessionData } = await superSession.client.auth.getSession();
+    superAal2 = superSessionData.session!.access_token;
 
     const update = await admin
       .from("profiles")
@@ -293,9 +266,31 @@ describe("access rules (real local Supabase)", () => {
     }
   });
 
-  it("fails loudly when local Supabase variables are missing or point to a hosted project", () => {
-    assertLocalEnv();
+  afterAll(async () => {
+    if (!admin) return;
+    // Clean up only this run's marked test users/data. Append-only audit/consent rows remain by design.
+    await cleanupTestRun(admin, runId);
+  });
+
+  it("fails loudly when Supabase env is missing or points to an unsafe hosted project", () => {
+    assertProjectGuard();
     expect(process.env.SUPABASE_URL).toBeTruthy();
+    expect(() =>
+      assertSafeProjectTarget({
+        url: "https://blockedref.supabase.co",
+        allowedRef: "allowedref",
+        blockedRef: "blockedref",
+        label: "Test guard",
+      }),
+    ).toThrow(/blocked production project ref/i);
+    expect(() =>
+      assertSafeProjectTarget({
+        url: "https://other.supabase.co",
+        allowedRef: "allowedref",
+        blockedRef: "blockedref",
+        label: "Test guard",
+      }),
+    ).toThrow(/does not match SUPABASE_PROJECT_REF_ALLOWED/i);
   });
 
   it("has private storage buckets for both member photos and paper forms", async () => {

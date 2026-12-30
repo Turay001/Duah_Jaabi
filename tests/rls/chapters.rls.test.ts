@@ -1,53 +1,36 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
+import {
+  assertSafeProjectTarget,
+  cleanupTestRun,
+  createTestUser,
+  loadTestEnv,
+  makeAdminClient,
+  makeAnonClient,
+  requiredEnv,
+  signInPassword,
+  signInWithAal2,
+  testRunId,
+} from "./helpers";
 
-const url = process.env.SUPABASE_URL;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const anonKey = process.env.SUPABASE_PUBLISHABLE_KEY;
-const jwtSecret = process.env.SUPABASE_JWT_SECRET;
+loadTestEnv();
+const runId = testRunId();
 
-function assertLocalEnv() {
+function assertProjectGuard() {
   const missing = [
-    ["SUPABASE_URL", url],
-    ["SUPABASE_SERVICE_ROLE_KEY", serviceKey],
-    ["SUPABASE_PUBLISHABLE_KEY", anonKey],
-    ["SUPABASE_JWT_SECRET", jwtSecret],
+    ["SUPABASE_URL", process.env.SUPABASE_URL],
+    ["SUPABASE_SERVICE_ROLE_KEY", process.env.SUPABASE_SERVICE_ROLE_KEY],
+    ["SUPABASE_PUBLISHABLE_KEY", process.env.SUPABASE_PUBLISHABLE_KEY],
   ]
     .filter(([, value]) => !value)
     .map(([name]) => name);
-  expect(missing, "Local Supabase variables are required").toEqual([]);
-  expect(["127.0.0.1", "localhost"], "May only target local Supabase").toContain(
-    new URL(url!).hostname,
-  );
-}
-
-function jwt(
-  sub: string,
-  role: "authenticated" | "anon" = "authenticated",
-  extra: Record<string, unknown> = {},
-) {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(
-    JSON.stringify({
-      iss: "supabase-demo",
-      role,
-      sub,
-      aud: "authenticated",
-      exp: Math.floor(Date.now() / 1000) + 3600,
-      iat: Math.floor(Date.now() / 1000),
-      ...extra,
-    }),
-  ).toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", jwtSecret!)
-    .update(`${header}.${payload}`)
-    .digest("base64url");
-  return `${header}.${payload}.${sig}`;
+  expect(missing, "Supabase variables are required; set staging .env.local or local Supabase env").toEqual([]);
+  assertSafeProjectTarget({ label: "Chapter RLS tests" });
 }
 
 function userClient(token: string) {
-  return createClient(url!, anonKey!, {
+  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_PUBLISHABLE_KEY"), {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
@@ -55,7 +38,7 @@ function userClient(token: string) {
 
 const TINY_WEBP = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
 
-describe("global chapters and registration (real local Supabase)", () => {
+describe("global chapters and registration (real Supabase, local or staging)", () => {
   let admin: SupabaseClient;
   let anon: SupabaseClient;
   let internationalId: string;
@@ -71,24 +54,12 @@ describe("global chapters and registration (real local Supabase)", () => {
   let districtAdminAal2: string;
   let superAal2: string;
   let superAal1: string;
-
-  const mkUser = async (phone: string) => {
-    const { data, error } = await admin.auth.admin.createUser({ phone, phone_confirm: true });
-    if (error) {
-      const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-      const existing = list?.users?.find((u: any) => u.phone === phone);
-      if (!existing) throw error;
-      return existing.id as string;
-    }
-    return data.user!.id;
-  };
+  let createdChapterId: string | null = null;
 
   beforeAll(async () => {
-    assertLocalEnv();
-    admin = createClient(url!, serviceKey!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    anon = userClient(jwt("00000000-0000-0000-0000-000000000000", "anon"));
+    assertProjectGuard();
+    admin = makeAdminClient();
+    anon = makeAnonClient();
 
     const { data: chapters, error } = await admin.from("chapters").select("*");
     expect(error).toBeNull();
@@ -109,18 +80,26 @@ describe("global chapters and registration (real local Supabase)", () => {
     internationalId = intl!.id;
     districtId = chapters!.find((c) => c.branch_code === "WAU")!.id;
 
-    ukUser = await mkUser("+447700900041");
-    guineaUser = await mkUser("+224601000042");
-    slUser = await mkUser("+23270000043");
-    districtAdmin = await mkUser("+23270000044");
-    superAdmin = await mkUser("+23270000045");
+    const uk = await createTestUser(admin, { runId, label: "uk" });
+    const gn = await createTestUser(admin, { runId, label: "guinea" });
+    const sl = await createTestUser(admin, { runId, label: "sl" });
+    const da = await createTestUser(admin, { runId, label: "district-admin" });
+    const sa = await createTestUser(admin, { runId, label: "super-admin" });
+    ukUser = uk.id;
+    guineaUser = gn.id;
+    slUser = sl.id;
+    districtAdmin = da.id;
+    superAdmin = sa.id;
 
-    ukToken = jwt(ukUser);
-    guineaToken = jwt(guineaUser);
-    slToken = jwt(slUser);
-    districtAdminAal2 = jwt(districtAdmin, "authenticated", { aal: "aal2" });
-    superAal2 = jwt(superAdmin, "authenticated", { aal: "aal2" });
-    superAal1 = jwt(superAdmin);
+    ukToken = (await signInPassword(uk.email, uk.password)).session.access_token;
+    guineaToken = (await signInPassword(gn.email, gn.password)).session.access_token;
+    slToken = (await signInPassword(sl.email, sl.password)).session.access_token;
+
+    const districtSession = await signInWithAal2(da.email, da.password);
+    districtAdminAal2 = (await districtSession.client.auth.getSession()).data.session!.access_token;
+    const superSession = await signInWithAal2(sa.email, sa.password);
+    superAal2 = (await superSession.client.auth.getSession()).data.session!.access_token;
+    superAal1 = (await signInPassword(sa.email, sa.password)).session.access_token;
 
     await admin
       .from("user_roles")
@@ -128,6 +107,15 @@ describe("global chapters and registration (real local Supabase)", () => {
         { user_id: districtAdmin, role: "district_admin", chapter_id: districtId },
         { user_id: superAdmin, role: "super_admin" },
       ]);
+  });
+
+  afterAll(async () => {
+    if (!admin) return;
+    if (createdChapterId) {
+      // Best effort: remove test chapter created by this run (audit row remains append-only).
+      await admin.from("chapters").delete().eq("id", createdChapterId);
+    }
+    await cleanupTestRun(admin, runId);
   });
 
   it("keeps chapter writes closed to anon and authenticated clients", async () => {
@@ -187,6 +175,7 @@ describe("global chapters and registration (real local Supabase)", () => {
     });
     expect(ok.error).toBeNull();
     expect(ok.data).toBeTruthy();
+    createdChapterId = ok.data as string;
 
     const audit = await admin
       .from("audit_logs")

@@ -1,11 +1,13 @@
-"""Real local Playwright E2E for Duah Jaabi Milestone 1.
+"""Real Playwright E2E for Duah Jaabi Milestone 1.
 
-Runs against a real local Supabase instance and a running app server.
-No mock harness. Uses local Supabase Mailpit (`MAILPIT_URL`) for email OTP
-codes and `test_otp` numbers from supabase/config.toml for SMS OTP codes.
+Local mode (default): runs against local Supabase + Mailpit (Docker). No mock harness.
+Staging mode (--staging): runs email flow against hosted STAGING Supabase using the
+admin generateLink API to obtain email OTP codes (no mail sent, no Docker/Mailpit).
+Refuses production via project-ref guard.
 
 Usage:
     python tests/e2e/local_flow.py [--app-url http://127.0.0.1:8080] [--auth-mode email|sms_otp]
+    python tests/e2e/local_flow.py --staging --app-url http://127.0.0.1:8080 --auth-mode email
 """
 from __future__ import annotations
 
@@ -22,12 +24,14 @@ import sys
 import time
 import urllib.request
 import zlib
+from urllib.parse import urlparse
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 SMS_OTP = "123456"
+STAGING_MODE = False
 DISTRICT_ADMIN_PHONE = "+23276000002"  # seeded, WAU
 BO_ADMIN_PHONE = "+23276000004"        # seeded, BO
 SUPER_ADMIN_PHONE = "+23276000001"     # seeded
@@ -108,10 +112,43 @@ def local_status() -> dict:
         }
 
 
-def ensure_local_supabase(status: dict) -> None:
-    url = os.environ.get("SUPABASE_URL", status.get("API_URL", ""))
-    if not (url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
-        raise SystemExit(f"SUPABASE_URL must point to local Supabase, got: {url!r}")
+def project_ref_from_url(url: str) -> tuple[bool, str | None, str]:
+    host = urlparse(url).hostname or ""
+    if host in {"127.0.0.1", "localhost", "::1"}:
+        return True, None, host
+    if host.endswith(".supabase.co"):
+        ref = host[: -len(".supabase.co")].lower()
+        return False, (ref or None), host
+    return False, None, host
+
+
+def ensure_safe_supabase_target(staging: bool) -> dict:
+    url = os.environ.get("SUPABASE_URL", "")
+    if not url:
+        raise SystemExit("SUPABASE_URL is required.")
+    is_local, ref, host = project_ref_from_url(url)
+    if is_local:
+        if staging:
+            raise SystemExit("--staging requires a hosted staging SUPABASE_URL (not local).")
+        return {"mode": "local", "ref": None, "host": host, "url": url}
+
+    allowed = (os.environ.get("SUPABASE_PROJECT_REF_ALLOWED") or "").strip().lower()
+    blocked = (os.environ.get("SUPABASE_PROJECT_REF_PRODUCTION_BLOCKED") or "").strip().lower()
+    if not ref:
+        raise SystemExit(
+            f"Refusing to run: hosted SUPABASE_URL host ({host}) is not a verifiable <ref>.supabase.co URL."
+        )
+    if blocked and ref == blocked:
+        raise SystemExit(f"Refusing to run against the blocked production project ref ({ref}).")
+    if not allowed:
+        raise SystemExit(
+            "Refusing to run against hosted Supabase without SUPABASE_PROJECT_REF_ALLOWED. Set staging values in .env.local."
+        )
+    if ref != allowed:
+        raise SystemExit(
+            f"Refusing to run against project ref '{ref}' (does not match SUPABASE_PROJECT_REF_ALLOWED)."
+        )
+    return {"mode": "staging", "ref": ref, "host": host, "url": url}
 
 
 def db_container() -> str:
@@ -124,10 +161,51 @@ def db_container() -> str:
 
 
 def psql(sql: str) -> str:
+    if STAGING_MODE:
+        raise RuntimeError("Direct SQL is unavailable in --staging mode; use admin_rest() helpers.")
     return subprocess.check_output(
         ["docker", "exec", db_container(), "psql", "-U", "postgres", "-d", "postgres", "-tAc", sql],
         text=True,
     ).strip()
+
+
+def admin_rest(path: str, *, params: dict[str, str] | None = None, prefer: str = "") -> tuple[object, str]:
+    url = os.environ["SUPABASE_URL"].rstrip("/") + path
+    if params:
+        url += "?" + "&".join(f"{k}={v}" for k, v in params.items())
+    headers = {
+        "apikey": os.environ["SUPABASE_SERVICE_ROLE_KEY"],
+        "Authorization": f"Bearer {os.environ['SUPABASE_SERVICE_ROLE_KEY']}",
+    }
+    if prefer:
+        headers["Prefer"] = prefer
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=30) as res:
+        body = res.read().decode("utf-8")
+        content_range = res.headers.get("Content-Range", "")
+    data = json.loads(body) if body else None
+    return data, content_range
+
+
+def admin_count(table: str, filters: dict[str, str]) -> int:
+    if not STAGING_MODE:
+        # local: fall back not used
+        pass
+    params = {"select": "id", **filters}
+    _, content_range = admin_rest(f"/rest/v1/{table}", params=params, prefer="count=exact")
+    # content-range: 0-0/1 or */0
+    if "/" in content_range:
+        return int(content_range.rsplit("/", 1)[1])
+    return 0
+
+
+def admin_value(path: str, params: dict[str, str], key: str) -> str:
+    data, _ = admin_rest(path, params=params)
+    if isinstance(data, list) and data:
+        return str((data[0] or {}).get(key, ""))
+    if isinstance(data, dict):
+        return str(data.get(key, ""))
+    return ""
 
 
 def reset_local_auth_state(status: dict) -> None:
@@ -144,7 +222,33 @@ def reset_local_auth_state(status: dict) -> None:
     )
 
 
+def admin_generate_email_otp(email: str) -> str:
+    """Obtain an email OTP via Supabase admin generateLink (no mail sent)."""
+    url = os.environ["SUPABASE_URL"].rstrip("/")
+    service_key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    body = json.dumps({"type": "magiclink", "email": email}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{url}/auth/v1/admin/generate_link",
+        data=body,
+        headers={
+            "apikey": service_key,
+            "Authorization": f"Bearer {service_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as res:
+        payload = json.loads(res.read().decode("utf-8"))
+    props = payload.get("properties") or {}
+    otp = props.get("email_otp")
+    if not otp:
+        raise AssertionError("admin generateLink did not return properties.email_otp")
+    return str(otp)
+
+
 def mailpit_code(email: str, mailpit_url: str, seen: set[str]) -> str:
+    if STAGING_MODE:
+        return admin_generate_email_otp(email)
     deadline = time.time() + 25
     while time.time() < deadline:
         try:
@@ -378,16 +482,24 @@ def focus_by_keyboard(page, predicate: str, max_tabs: int = 40) -> bool:
 
 
 def main() -> int:
+    global STAGING_MODE
     parser = argparse.ArgumentParser()
     parser.add_argument("--app-url", default="http://127.0.0.1:8080")
     parser.add_argument("--auth-mode", choices=["email", "sms_otp"], default=os.environ.get("VITE_AUTH_MODE", "email"))
+    parser.add_argument("--staging", action="store_true", help="Run against hosted staging (email mode, admin API OTP, no Docker/Mailpit)")
     args = parser.parse_args()
     app_url = args.app_url.rstrip("/")
     mode = args.auth_mode
+    STAGING_MODE = bool(args.staging)
     status = local_status()
-    ensure_local_supabase(status)
+    target = ensure_safe_supabase_target(STAGING_MODE)
     mailpit_url = os.environ.get("MAILPIT_URL") or status.get("MAILPIT_URL", "http://127.0.0.1:54324")
-    reset_local_auth_state(status)
+    if STAGING_MODE:
+        if mode != "email":
+            raise SystemExit("Staging E2E supports --auth-mode email only (SMS not verified on staging).")
+        print(f"Staging mode: project ref {target['ref']} (guarded). No Docker/Mailpit/db reset.")
+    else:
+        reset_local_auth_state(status)
 
     run_id = str(int(time.time()))[-6:]
     register_email = f"aminata-{run_id}@example.test"
@@ -716,15 +828,17 @@ def main() -> int:
         if mode == "email":
             send_code(dup_page, "email", email="member@example.com", mailpit_url=mailpit_url, seen=seen)
             visible(dup_page, "ACTIVE", timeout=60000)
-            assert psql("select count(*) from auth.users where lower(email)='member@example.com'") == "1"
-            assert psql("select count(*) from public.profiles where phone='+23276000003'") == "1"
+            if not STAGING_MODE:
+                assert psql("select count(*) from auth.users where lower(email)='member@example.com'") == "1"
+                assert psql("select count(*) from public.profiles where phone='+23276000003'") == "1"
             goto(dup_page, f"{app_url}/dashboard")
             visible(dup_page, "Demo Member", timeout=60000)
             passed.append("duplicate email code signs into existing account (no second profile)")
         else:
             fill_sms_otp(dup_page, "+23276000003")
             visible(dup_page, "ACTIVE", timeout=60000)
-            assert psql("select count(*) from public.profiles where phone='+23276000003'") == "1"
+            if not STAGING_MODE:
+                assert psql("select count(*) from public.profiles where phone='+23276000003'") == "1"
             passed.append("duplicate phone code signs into existing account (no second profile)")
 
         # 12) Lockout after repeated wrong codes
@@ -785,7 +899,10 @@ def main() -> int:
         passed.append("keyboard-only sign-in walk-through at 360px")
 
         # 13b) Global registration: +44 and +224 -> International (Diaspora), district admin isolation
-        intl_id = psql("select id from public.chapters where branch_code='INT'")
+        if STAGING_MODE:
+            intl_id = admin_value('/rest/v1/chapters', {'select': 'id', 'branch_code': 'eq.INT', 'limit': '1'}, 'id')
+        else:
+            intl_id = psql("select id from public.chapters where branch_code='INT'")
         assert intl_id, "International (Diaspora) chapter missing"
         global_cases = [
             ("Nadia Cameron", "United Kingdom", "+447700900071", "+23277000003", "London Borough", "Greater London"),
@@ -820,9 +937,15 @@ def main() -> int:
             g_page.get_by_role("textbox", name=re.compile("Type your full name to sign", re.I)).fill(name)
             g_page.get_by_role("button", name=re.compile("Submit registration", re.I)).click()
             visible(g_page, "PENDING REVIEW", timeout=60000)
-            branch = psql(f"select c.branch_code from public.profiles p join public.chapters c on c.id=p.chapter_id where p.phone='{phone}'")
-            assert branch == "INT", f"{phone} was assigned to chapter {branch!r}, expected INT"
-            assert psql(f"select count(*) from public.profiles where phone='{phone}'") == "1"
+            if STAGING_MODE:
+                prof = admin_rest('/rest/v1/profiles', params={'select': 'id,chapter_id', 'phone': f'eq.{phone}', 'limit': '1'})[0]
+                assert isinstance(prof, list) and prof, f"{label}: profile not found"
+                assert str(prof[0].get('chapter_id')) == intl_id, f"{label}: expected INT chapter"
+                assert admin_count('profiles', {'phone': f'eq.{phone}'}) == 1
+            else:
+                branch = psql(f"select c.branch_code from public.profiles p join public.chapters c on c.id=p.chapter_id where p.phone='{phone}'")
+                assert branch == "INT", f"{phone} was assigned to chapter {branch!r}, expected INT"
+                assert psql(f"select count(*) from public.profiles where phone='{phone}'") == "1"
             g_ctx.close()
         passed.append("+44 and +224 global registrations -> International (Diaspora) chapter with E.164 phones")
 
@@ -839,7 +962,12 @@ def main() -> int:
         mark_contact_checked(intl_admin, "Nadia Cameron")
         intl_admin.locator(".admin-row", has_text="Nadia Cameron").first.get_by_role("button", name=re.compile("^Approve$", re.I)).click()
         visible(intl_admin, "Saved.", timeout=60000)
-        intl_id_code = psql("select c.membership_id from public.membership_cards c join public.profiles p on p.id=c.member_id where p.full_name='Nadia Cameron'")
+        if STAGING_MODE:
+            intl_profile = admin_rest('/rest/v1/profiles', params={'select': 'id', 'full_name': 'eq.Nadia Cameron', 'limit': '1'})[0]
+            intl_profile_id = str(intl_profile[0]['id']) if isinstance(intl_profile, list) and intl_profile else ''
+            intl_id_code = admin_value('/rest/v1/membership_cards', {'select': 'membership_id', 'member_id': f'eq.{intl_profile_id}', 'limit': '1'}, 'membership_id') if intl_profile_id else ''
+        else:
+            intl_id_code = psql("select c.membership_id from public.membership_cards c join public.profiles p on p.id=c.member_id where p.full_name='Nadia Cameron'")
         assert re.fullmatch(r"DJ-INT-\d{2}-\d{4}", intl_id_code), f"unexpected International membership ID: {intl_id_code!r}"
         intl_ctx.close()
         passed.append(f"International member approval uses DJ-INT- ID format ({intl_id_code})")
