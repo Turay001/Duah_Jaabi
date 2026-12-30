@@ -1,13 +1,16 @@
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
 import { ShieldCheck } from "lucide-react";
 import { LOCALES, t, type Locale } from "@/lib/i18n";
 import { useLocale } from "@/components/locale-provider";
 import { PageError, PageNotFound, PageLoading } from "@/components/route-feedback";
+import { StepErrorBoundary } from "@/components/step-error-boundary";
 import { useMemberSession } from "@/components/member-session";
-import { draftOptions } from "@/lib/member.queries";
+import { getDraft } from "@/lib/member-api.functions";
+import { useServerData } from "@/lib/use-server-data";
 import { REGISTRATION_STEPS, REGISTRATION_STEP_COUNT } from "@/lib/registration-steps";
+
+const fetchDraft = () => getDraft();
 
 const RegisterSteps = lazy(() =>
   import("@/components/register-form").then((m) => ({ default: m.RegisterSteps })),
@@ -24,7 +27,7 @@ function Register() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/register" });
   const { signedIn } = useMemberSession();
-  const draft = useQuery({ ...draftOptions, enabled: signedIn });
+  const draft = useServerData(signedIn, fetchDraft);
   const submitted = draft.data?.status === "PENDING" || draft.data?.status === "APPROVED";
   const rawStep = Number(search.step ?? 1);
   const current =
@@ -111,9 +114,11 @@ function Register() {
             </select>
           </label>
         </div>
-        <Suspense fallback={<p>{t("Loading your registration…")}</p>}>
-          <RegisterSteps current={current} submitted={submitted} />
-        </Suspense>
+        <StepErrorBoundary resetKey={`${current}:${submitted}`} boundary="register_steps">
+          <Suspense fallback={<p>{t("Loading your registration…")}</p>}>
+            <RegisterSteps current={current} submitted={submitted} />
+          </Suspense>
+        </StepErrorBoundary>
       </section>
     </main>
   );

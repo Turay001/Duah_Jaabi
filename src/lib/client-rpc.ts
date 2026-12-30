@@ -74,12 +74,29 @@ function checkResult(value: unknown, response: Response): void {
   }
 }
 
+// Seroval's toJSONAsync produces { t: { t: <tag>, ... }, f: <features>, m: [...] }.
+// Plain JSON results share the x-tss-serialized header, so only pay for the
+// Seroval chunk when the payload actually needs it.
+function isSerovalCrossJSON(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object") return false;
+  const obj = value as Record<string, unknown>;
+  const root = obj["t"];
+  return (
+    typeof obj["f"] === "number" &&
+    Array.isArray(obj["m"]) &&
+    !!root &&
+    typeof root === "object" &&
+    typeof (root as Record<string, unknown>)["t"] === "number"
+  );
+}
+
 async function getResult(response: Response) {
   if (response.headers.get("x-tss-raw") === "true") return response;
   const contentType = response.headers.get("content-type") ?? "";
   const serialized = !!response.headers.get("x-tss-serialized");
   if (serialized && contentType.includes("application/json")) {
-    const result: unknown = await deserializeSerialized(await response.json());
+    const payload: unknown = await response.json();
+    const result = isSerovalCrossJSON(payload) ? await deserializeSerialized(payload) : payload;
     checkResult(result, response);
     return result;
   }

@@ -1,5 +1,4 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
@@ -23,14 +22,20 @@ const PhoneCountryField = lazy(() =>
 );
 
 import { useMemberSession } from "@/components/member-session";
-import { chapterOptions, draftOptions, dashboardOptions } from "@/lib/member.queries";
+import {
+  getChapters,
+  getDashboard,
+  getDraft,
+  saveOptionalProfile,
+  saveRegistration,
+} from "@/lib/member-api.functions";
+import { useServerData } from "@/lib/use-server-data";
 import {
   chapterForCountry,
   emptyRegistration,
   isMinor,
   phonePattern,
 } from "@/lib/registration-core";
-import { saveRegistration, saveOptionalProfile } from "@/lib/member-api.functions";
 import {
   EDUCATION_OPTIONS,
   MARITAL_OPTIONS,
@@ -118,6 +123,10 @@ function warmVerifyComponents(): Promise<void> {
   return verifyWarmPromise;
 }
 
+const fetchChapters = () => getChapters();
+const fetchDraft = () => getDraft();
+const fetchDashboard = () => getDashboard();
+
 /**
  * Six-step registration wizard. Only the active step is mounted so labels and
  * file inputs never collide; field values live here so moving between steps keeps them.
@@ -130,10 +139,11 @@ export function RegisterSteps({
   submitted?: boolean;
 }) {
   const navigate = useNavigate({ from: "/register" });
-  const { data: chapters } = useSuspenseQuery(chapterOptions);
+  // Chapter outages must never abort SSR/hydration; the form offers a client retry.
+  const chaptersQuery = useServerData(true, fetchChapters);
   const { signedIn } = useMemberSession();
-  const draft = useQuery({ ...draftOptions, enabled: signedIn });
-  const dashboard = useQuery({ ...dashboardOptions, enabled: signedIn });
+  const draft = useServerData(signedIn, fetchDraft);
+  const dashboard = useServerData(signedIn, fetchDashboard);
   const [details, setDetails] = useState<CoreFields>(emptyRegistration as CoreFields);
   const [optional, setOptional] = useState<OptionalFields>(emptyOptional);
   const [phoneValue, setPhoneValue] = useState("");
@@ -159,11 +169,10 @@ export function RegisterSteps({
   const pendingPhoto = useRef<File | null>(null);
   const errorRef = useRef<HTMLDivElement | null>(null);
   const prevStep = useRef(current);
-  const queryClient = useQueryClient();
   const save = useServerFn(saveRegistration);
   const saveOptional = useServerFn(saveOptionalProfile);
 
-  const chapterList = chapters as ChapterInfo[];
+  const chapterList = (chaptersQuery.data ?? []) as ChapterInfo[];
   const districtChapters = chapterList.filter((c) => !c.international && c.branch_code !== "INT");
   const internationalChapter = chapterList.find((c) => c.international || c.branch_code === "INT");
   const selectedChapter = chapterList.find((c) => c.id === details.chapter_id);
@@ -301,7 +310,7 @@ export function RegisterSteps({
           phone: phoneValue,
         },
       } as never);
-      await queryClient.invalidateQueries({ queryKey: ["my-draft"] });
+      await draft.refetch();
     } finally {
       setSavingSection(null);
     }
@@ -344,7 +353,7 @@ export function RegisterSteps({
     setSaving(true);
     try {
       await persistSection("A");
-      await queryClient.invalidateQueries({ queryKey: ["my-membership"] });
+      await dashboard.refetch();
       goToStep(6);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Your registration could not be saved.");
@@ -416,8 +425,8 @@ export function RegisterSteps({
       await save({ data: { details: parsed.data, consent: c.data, submit: true } });
       setSubmittedStatus("PENDING");
       setSubmittedNow(true);
-      await queryClient.invalidateQueries({ queryKey: ["my-membership"] });
-      await queryClient.invalidateQueries({ queryKey: ["my-draft"] });
+      await dashboard.refetch();
+      await draft.refetch();
       await navigate({ to: ".", search: {} });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Your registration could not be saved.");
@@ -482,6 +491,16 @@ export function RegisterSteps({
       {t(error)}
     </div>
   ) : null;
+
+  const chaptersUnavailable =
+    !chaptersQuery.isPending && chapterList.length === 0 ? (
+      <div className="notice" role="status" style={{ marginTop: 16 }}>
+        {t("Chapters")}: {t("Please check your connection and try again.")}{" "}
+        <button type="button" className="text-button" onClick={() => void chaptersQuery.refetch()}>
+          {t("Try again")}
+        </button>
+      </div>
+    ) : null;
 
   const optionalActions = (section: SectionId, prevStepNumber: number, nextStep: number) => (
     <div className="form-actions wizard-actions">
@@ -555,6 +574,7 @@ export function RegisterSteps({
             {(draft.data as Draft | undefined)?.rejection_reason}
           </div>
         )}
+        {chaptersUnavailable}
 
         <div className="wizard-group" onFocusCapture={() => void warmVerifyComponents()}>
           <Suspense fallback={<p className="small-note">{t("Loading…")}</p>}>
@@ -1024,6 +1044,7 @@ export function RegisterSteps({
         </>
       )}
       {verifyPanel}
+      {chaptersUnavailable}
       {errorAlert}
       <div className="form-actions wizard-actions">
         <button type="button" className="subtle-button" onClick={() => goToStep(1)}>

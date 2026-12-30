@@ -9,11 +9,17 @@ import {
   consentSchema,
   consentError,
 } from "./registration";
+// Chapters are public reference data. Never throw here: a database outage during
+// SSR would abort hydration and trigger React's client-render fallback (#419).
+// Return an empty list instead so the form can render and offer a client retry.
 export const getChapters = createServerFn({ method: "GET" }).handler(async () => {
-  const { publicClient } = await import("./membership.server");
-  const { data, error } = await publicClient().from("chapters").select("*").order("name");
-  if (error) throw new Error("Chapters could not be loaded. Please try again.");
-  return data;
+  try {
+    const { publicClient } = await import("./membership.server");
+    const { data, error } = await publicClient().from("chapters").select("*").order("name");
+    return error ? [] : (data ?? []);
+  } catch {
+    return [];
+  }
 });
 export const getDraft = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -538,7 +544,9 @@ export const registerWalkIn = createServerFn({ method: "POST" })
         .ilike("email", realEmail)
         .maybeSingle();
       if (existingEmail)
-        throw new Error("This email address is already registered. Do not overwrite an existing member.");
+        throw new Error(
+          "This email address is already registered. Do not overwrite an existing member.",
+        );
     }
 
     // 4) Create auth user (service role only).

@@ -3,10 +3,12 @@ import { t } from "@/lib/i18n";
 import {
   browserCountryHint,
   e164Pattern,
+  loadCountries,
   splitE164,
   toE164,
   type Country,
 } from "@/lib/countries";
+import { reportAppError } from "@/lib/error-reporting";
 
 /** Calling-code picker + national number. Emits E.164; no forced default country. */
 export function PhoneCountryField({
@@ -31,25 +33,27 @@ export function PhoneCountryField({
   const dialRef = useRef("");
   const nationalRef = useRef("");
 
-  useEffect(() => {
-    let active = true;
-    void import("@/lib/countries").then((m) => {
-      if (!active) return;
-      setCountries(m.COUNTRIES);
-      if (!value && !dial) {
-        const h = browserCountryHint();
-        if (h) {
-          dialRef.current = h.dial;
-          setDial(h.dial);
-          setHint(h.code);
-          setHintActive(true);
+  const load = () => {
+    void loadCountries()
+      .then((list) => {
+        setCountries(list);
+        if (!value && !dial) {
+          const h = browserCountryHint(list);
+          if (h) {
+            dialRef.current = h.dial;
+            setDial(h.dial);
+            setHint(h.code);
+            setHintActive(true);
+          }
         }
-      }
-    });
-    return () => {
-      active = false;
-    };
-    // Initialise the calling code once from the existing value or browser-language hint.
+      })
+      .catch((e) => reportAppError(e, { boundary: "phone_country_field" }));
+  };
+
+  // A restored phone number needs the option label immediately; otherwise wait
+  // for the user to touch the field before loading the country/calling-code data.
+  useEffect(() => {
+    if (value) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -97,6 +101,8 @@ export function PhoneCountryField({
           aria-label={t("Country calling code")}
           value={dial}
           disabled={readOnly}
+          onFocus={load}
+          onPointerDown={load}
           onChange={(e) => {
             const next = e.target.value;
             setDial(next);
@@ -118,6 +124,7 @@ export function PhoneCountryField({
           inputMode="tel"
           value={national}
           readOnly={readOnly}
+          onFocus={load}
           placeholder={t("Mobile number")}
           maxLength={20}
           aria-invalid={Boolean(message)}

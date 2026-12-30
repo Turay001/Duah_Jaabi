@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
-import type { Country } from "@/lib/countries";
+import { loadCountries, type Country } from "@/lib/countries";
+import { reportAppError } from "@/lib/error-reporting";
 
-/** Searchable country-of-residence field; country data loads on demand. */
+/** Searchable country-of-residence field; country data loads on first interaction. */
 export function CountryResidenceField({
   value,
   onChange,
@@ -14,16 +15,16 @@ export function CountryResidenceField({
 }) {
   const [countries, setCountries] = useState<Country[]>([]);
   const [query, setQuery] = useState(value);
+  const load = () =>
+    void loadCountries()
+      .then(setCountries)
+      .catch((e) => reportAppError(e, { boundary: "country_residence_field" }));
 
+  // A restored draft value needs the option label immediately.
   useEffect(() => {
-    let active = true;
-    void import("@/lib/countries").then((m) => {
-      if (active) setCountries(m.COUNTRIES);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (value) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
 
   useEffect(() => {
     setQuery(value);
@@ -46,6 +47,8 @@ export function CountryResidenceField({
         autoComplete="country-name"
         placeholder={t("Search for your country")}
         aria-invalid={Boolean(error)}
+        onFocus={load}
+        onPointerDown={load}
         onChange={(e) => {
           const next = e.target.value;
           setQuery(next);
@@ -61,6 +64,8 @@ export function CountryResidenceField({
       <select
         aria-label={t("Choose your country of residence from the list")}
         value={value}
+        onFocus={load}
+        onPointerDown={load}
         onChange={(e) => {
           onChange(e.target.value);
           setQuery(e.target.value);
