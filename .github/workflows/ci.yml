@@ -99,3 +99,6 @@ jobs:
 
       - name: Playwright local DB E2E (360px, ${{ matrix.auth_mode }})
         run: python tests/e2e/local_flow.py --auth-mode ${{ matrix.auth_mode }}
+
+      - name: Link/route check (read-only, ${{ matrix.auth_mode }})
+        run: python tests/e2e/link_check.py --app-url http://127.0.0.1:8080 --auth-mode ${{ matrix.auth_mode }}

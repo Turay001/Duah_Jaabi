@@ -78,45 +78,68 @@ no-store` or `no-store`. Member caches are cleared on sign-out.
 - Security controls and follow-ups are documented in `docs/security-review.md`;
   the paper-form field mapping is in `docs/form-field-map.md`.
 
-## Run locally
+## Run locally (hosted staging, no Docker)
 
-Requirements: [Bun](https://bun.sh), Docker Desktop, Supabase CLI, Python 3.12+
-with Playwright (`python -m playwright install chromium`).
+Local development uses a hosted **staging** Supabase project. Docker/local Supabase is optional (see below).
+
+Requirements: [Bun](https://bun.sh), Python 3.12+ with Playwright for browser E2E (`python -m playwright install chromium`).
 
 ```sh
 bun install
-npx supabase start
-npx supabase db reset
-node scripts/seed.mjs
-cp .env.example .env   # fill values from `npx supabase status -o json` and generate two random secrets
-bun run dev            # http://127.0.0.1:8080 (set PORT=8090 if 8080 is occupied, e.g. by Docker Desktop)
+cp .env.example .env.local   # owner fills STAGING values (see docs/staging.md)
+bun run dev                  # http://127.0.0.1:8080
 ```
 
 On Windows PowerShell: `$env:PORT=8090; bun run dev` (or `npm run dev`).
 
-In local `email` mode, 6-digit codes are delivered to Mailpit at
-`http://127.0.0.1:54324`; in local `sms_otp` mode the test code is `123456` for
-the numbers listed in `supabase/config.toml`. Set `TURNSTILE_DISABLED=1` for
-local development only (production fails closed without Turnstile keys).
-`scripts/seed.mjs` and the access-rule/E2E suites hard-fail if pointed at a
-non-local Supabase URL.
+The owner creates the staging project, fills `.env.local`, links the CLI to staging, and pushes migrations. The agent does not run `supabase login/link/db push` and never uses production credentials. See [`docs/staging.md`](docs/staging.md) and [`docs/hosted-setup.md`](docs/hosted-setup.md).
 
-### Checks
+When `.env.local` points to a hosted Supabase URL, the dev OTP helper / Mailpit notice / on-screen local code is disabled automatically. Email OTPs are sent by the staging project's configured email provider (real delivery is a manual owner check).
+
+### Quick check (no Docker, seconds)
+
+```sh
+bun run check                # typecheck + unit tests only
+```
+
+### Staging suites (separate, run once at the end)
+
+Requires `.env.local` filled with staging values and `SUPABASE_PROJECT_REF_ALLOWED`:
+
+```sh
+bun run test:staging:rls     # access-rule suite against staging (real sign-in + TOTP)
+node scripts/seed.mjs        # seed staging demo data (guarded; staging only)
+node scripts/cleanup-test-data.mjs  # remove leftover marked test users
+python tests/e2e/local_flow.py --staging --auth-mode email --app-url http://127.0.0.1:8080
+```
+
+SMS OTP browser flow is **NOT VERIFIED** on staging (no SMS provider). SMS unit tests run in `bun run check`.
+
+### Optional local Docker workflow
+
+If you have Docker Desktop and the Supabase CLI, the local stack still works:
+
+```sh
+npx supabase start
+npx supabase db reset
+node scripts/seed.mjs
+bun run dev
+```
+
+Local email OTP codes go to Mailpit at `http://127.0.0.1:54324`; local `sms_otp` test code is `123456` (see `supabase/config.toml`). Local Docker commands are not required for normal development.
+
+### CI checks
 
 ```sh
 bunx tsc --noEmit
 bun run test                          # Vitest unit tests
-bun run test:rls                      # 93 access-rule tests against real local Supabase
+bun run test:rls                      # access-rule tests (local Supabase in CI; staging when configured)
 bun run build                         # client + SSR + Nitro Cloudflare build
 python scripts/perf-budget.py         # Moto G4 / Fast 3G measured budget
 python tests/e2e/local_flow.py        # real local Supabase Playwright E2E (360px)
 ```
 
-`.github/workflows/ci.yml` starts local Supabase, applies migrations, seeds,
-and runs typecheck, unit tests, the RLS suite, build, performance budget and
-the real Playwright E2E on every push and PR. `bun run preview` is not usable
-with this Nitro Cloudflare output; the perf script serves `.output/public` with
-gzip and proxies SSR to `.output/server/index.mjs`.
+`.github/workflows/ci.yml` starts local Supabase (Docker on GitHub runners), applies migrations from empty, seeds, and runs typecheck, unit tests, the RLS suite, build, performance budget and the real Playwright E2E on every push and PR. `bun run preview` is not usable with this Nitro Cloudflare output; the perf script serves `.output/public` with gzip and proxies SSR to `.output/server/index.mjs`.
 
 ## Performance budget (CI-enforced)
 
@@ -164,5 +187,6 @@ Never commit `.env`, tokens, passwords, or SMTP/Turnstile credentials to the rep
   French fallback before enabling those locales.
 - Have the association approve the legal text in `/privacy` and `/terms`,
   contact details, retention periods, dues amounts and the deletion process.
-#   D u a h _ J a a b i  
+#   D u a h _ J a a b i 
+ 
  

@@ -16,7 +16,13 @@
     "db:start": "npx supabase start",
     "db:stop": "npx supabase stop",
     "db:reset": "npx supabase db reset",
-    "db:types": "npx supabase gen types typescript --local > src/integrations/supabase/types.ts"
+    "db:types": "npx supabase gen types typescript --local > src/integrations/supabase/types.ts",
+    "check": "bunx tsc --noEmit && bun run test",
+    "test:staging:rls": "vitest run --config vitest.rls.config.ts",
+    "test:staging:e2e": "python tests/e2e/local_flow.py --staging --auth-mode email --app-url http://127.0.0.1:8080",
+    "cleanup:test-data": "node scripts/cleanup-test-data.mjs",
+    "seed": "node scripts/seed.mjs",
+    "db:types:staging": "echo Run: npx supabase gen types typescript --project-id <staging-ref> > src/integrations/supabase/types.ts"
   },
   "overrides": {
     "rolldown": "1.2.1",
