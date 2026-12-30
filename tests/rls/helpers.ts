@@ -130,18 +130,34 @@ export function testPassword(runId: string) {
   return `Tt!${crypto.createHash("sha256").update(runId).digest("hex").slice(0, 20)}1`;
 }
 
+function uniqueSuffix(runId: string, label: string) {
+  // Stable numeric suffix per (run,label) for unique phones.
+  const n = parseInt(crypto.createHash("sha256").update(`${runId}:${label}`).digest("hex").slice(0, 8), 16);
+  return String(n % 100000000).padStart(8, "0");
+}
+
+export function testPhone(runId: string, label: string) {
+  // Unique, valid-looking E.164 test number (Sierra Leone range) per run+label.
+  return `+23279${uniqueSuffix(runId, label)}`;
+}
+
+export function testEmail(runId: string, label: string) {
+  return `${runId}-${label}-${uniqueSuffix(runId, label)}@test.invalid`.toLowerCase();
+}
+
 export async function createTestUser(
   admin: SupabaseClient,
   opts: { runId: string; label: string; phone?: string },
 ) {
-  const email = `${opts.runId}-${opts.label}@test.invalid`.toLowerCase();
+  const email = testEmail(opts.runId, opts.label);
+  const phone = opts.phone ?? testPhone(opts.runId, opts.label);
   const password = testPassword(opts.runId);
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password,
     email_confirm: true,
-    phone: opts.phone,
-    phone_confirm: !!opts.phone,
+    phone,
+    phone_confirm: true,
     user_metadata: { test_run: opts.runId, test_marker: "duah-jaabi-test", label: opts.label },
   });
   if (error) {
@@ -149,11 +165,11 @@ export async function createTestUser(
     const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
     const existing = list?.users?.find((u) => u.email?.toLowerCase() === email);
     if (!existing) throw error;
-    // Ensure password is known for sign-in.
-    await admin.auth.admin.updateUserById(existing.id, { password });
-    return { id: existing.id, email, password };
+    // Ensure password/phone are known for sign-in/profile setup.
+    await admin.auth.admin.updateUserById(existing.id, { password, phone, phone_confirm: true });
+    return { id: existing.id, email, password, phone };
   }
-  return { id: data.user!.id, email, password };
+  return { id: data.user!.id, email, password, phone };
 }
 
 export async function signInPassword(email: string, password: string) {

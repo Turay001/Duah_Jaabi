@@ -1,6 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import {
   assertSafeProjectTarget,
   cleanupTestRun,
@@ -11,6 +13,7 @@ import {
   requiredEnv,
   signInPassword,
   signInWithAal2,
+  testPhone,
   testRunId,
 } from "./helpers";
 
@@ -138,18 +141,28 @@ describe("access rules (real Supabase, local or staging)", () => {
   let superAal2: string;
   let adminAal2: string;
   let memberAToken: string;
+  let adminAEmail = "";
+  let adminAPassword = "";
+  let superAdminEmail = "";
+  let superAdminPassword = "";
   let anon: SupabaseClient;
+  let setupError: Error | null = null;
 
   let photoA: string;
   let photoB: string;
   let paperA: string;
   let paperB: string;
+  let phoneA: string;
+  let phoneB: string;
 
   beforeAll(async () => {
-    assertProjectGuard();
-    admin = makeAdminClient();
-    anon = anonClient();
-    const chapters = await admin.from("chapters").select("id,name").order("name").limit(2);
+    try {
+      assertProjectGuard();
+      admin = makeAdminClient();
+      anon = anonClient();
+      // Clean this run's marker before setup (no-op for fresh run IDs; useful for deterministic retries).
+      await cleanupTestRun(admin, runId).catch(() => {});
+      const chapters = await admin.from("chapters").select("id,name").order("name").limit(2);
     expect(chapters.error).toBeNull();
     chapterA = chapters.data![0].id;
     chapterB = chapters.data![1].id;
@@ -162,6 +175,12 @@ describe("access rules (real Supabase, local or staging)", () => {
     userB = uB.id;
     adminA = uAdmin.id;
     superAdmin = uSuper.id;
+    phoneA = uA.phone;
+    phoneB = uB.phone;
+    adminAEmail = uAdmin.email;
+    adminAPassword = uAdmin.password;
+    superAdminEmail = uSuper.email;
+    superAdminPassword = uSuper.password;
 
     photoA = `${userA}/passport.webp`;
     photoB = `${userB}/passport.webp`;
@@ -183,14 +202,14 @@ describe("access rules (real Supabase, local or staging)", () => {
       .from("profiles")
       .update({
         full_name: "Member A",
-        phone: "+23270000021",
+        phone: phoneA,
         chapter_id: chapterA,
         sex: "Male",
         area_zone: "A",
         status: "PENDING",
         photo_path: photoA,
         nationality: "Sierra Leonean",
-        alt_phone: "+23270000099",
+        alt_phone: testPhone(runId, "member-a-alt"),
         email: "a@example.test",
         workplace: "A Workshop",
         work_address: "A Work Address",
@@ -216,7 +235,7 @@ describe("access rules (real Supabase, local or staging)", () => {
       .from("profiles")
       .update({
         full_name: "Member B",
-        phone: "+23270000022",
+        phone: phoneB,
         chapter_id: chapterB,
         sex: "Female",
         area_zone: "B",
@@ -264,6 +283,14 @@ describe("access rules (real Supabase, local or staging)", () => {
         ).error,
       ).toBeNull();
     }
+    } catch (e) {
+      setupError = e instanceof Error ? e : new Error(String(e));
+      // Do not throw here: let beforeEach surface the failure per-test (fail loudly, no skips).
+    }
+  });
+
+  beforeEach(() => {
+    if (setupError) throw setupError;
   });
 
   afterAll(async () => {
@@ -470,7 +497,8 @@ describe("access rules (real Supabase, local or staging)", () => {
     });
 
     it("a district admin without AAL2 cannot call admin RPCs", async () => {
-      const c = userClient(jwt(adminA, "authenticated", { aal: "aal1" }));
+      const session = await signInPassword(adminAEmail, adminAPassword);
+      const c = userClient(session.session.access_token);
       expect((await c.rpc("admin_growth")).error).not.toBeNull();
       expect(
         (await c.rpc("set_user_role", { target_user: userA, new_role: "super_admin" })).error,
@@ -520,7 +548,8 @@ describe("access rules (real Supabase, local or staging)", () => {
     });
 
     it("a super admin without AAL2 cannot call role or deletion RPCs", async () => {
-      const c = userClient(jwt(superAdmin, "authenticated", { aal: "aal1" }));
+      const session = await signInPassword(superAdminEmail, superAdminPassword);
+      const c = userClient(session.session.access_token);
       expect(
         (await c.rpc("set_user_role", { target_user: userA, new_role: "mentor" })).error,
       ).not.toBeNull();
@@ -530,7 +559,8 @@ describe("access rules (real Supabase, local or staging)", () => {
     });
 
     it("contact check and password reset RPCs require AAL2 and chapter scope", async () => {
-      const noAal = userClient(jwt(adminA, "authenticated", { aal: "aal1" }));
+      const noAalSession = await signInPassword(adminAEmail, adminAPassword);
+      const noAal = userClient(noAalSession.session.access_token);
       expect(
         (await noAal.rpc("mark_contact_checked", { mid: userB, note: "Called number" } as any))
           .error,
@@ -611,7 +641,8 @@ describe("access rules (real Supabase, local or staging)", () => {
 
   describe("public verification and append-only records", () => {
     it("verify_membership returns only name/photo/chapter/category/status for ACTIVE, REVOKED and SUSPENDED", async () => {
-      const uid = await mkUser("+23270000031");
+      const created = await createTestUser(admin, { runId, label: "verify-member" });
+      const uid = created.id;
       await admin
         .from("profiles")
         .update({

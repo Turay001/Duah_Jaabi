@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import {
@@ -55,11 +55,14 @@ describe("global chapters and registration (real Supabase, local or staging)", (
   let superAal2: string;
   let superAal1: string;
   let createdChapterId: string | null = null;
+  let setupError: Error | null = null;
 
   beforeAll(async () => {
-    assertProjectGuard();
-    admin = makeAdminClient();
-    anon = makeAnonClient();
+    try {
+      assertProjectGuard();
+      admin = makeAdminClient();
+      anon = makeAnonClient();
+      await cleanupTestRun(admin, runId).catch(() => {});
 
     const { data: chapters, error } = await admin.from("chapters").select("*");
     expect(error).toBeNull();
@@ -107,6 +110,14 @@ describe("global chapters and registration (real Supabase, local or staging)", (
         { user_id: districtAdmin, role: "district_admin", chapter_id: districtId },
         { user_id: superAdmin, role: "super_admin" },
       ]);
+    } catch (e) {
+      setupError = e instanceof Error ? e : new Error(String(e));
+      // Do not throw here: let beforeEach surface the failure per-test (fail loudly, no skips).
+    }
+  });
+
+  beforeEach(() => {
+    if (setupError) throw setupError;
   });
 
   afterAll(async () => {
