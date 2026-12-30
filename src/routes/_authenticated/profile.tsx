@@ -12,5 +12,5 @@ export const Route = createFileRoute("/_authenticated/profile")({
     Promise.all([
       context.queryClient.ensureQueryData(dashboardOptions),
       context.queryClient.ensureQueryData(chapterOptions),
-    ])
+    ]),
 });

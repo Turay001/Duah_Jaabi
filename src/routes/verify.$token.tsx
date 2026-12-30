@@ -10,5 +10,5 @@ export const Route = createFileRoute("/verify/$token")({
   loader: ({ context, params }) =>
     typeof navigator !== "undefined" && !navigator.onLine
       ? undefined
-      : context.queryClient.ensureQueryData(verificationOptions(params.token))
+      : context.queryClient.ensureQueryData(verificationOptions(params.token)),
 });

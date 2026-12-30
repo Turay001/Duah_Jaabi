@@ -6,18 +6,16 @@ import { LOCALES, t, type Locale } from "@/lib/i18n";
 import { useLocale } from "@/components/locale-provider";
 import { registerOffline, clearMemberCache } from "@/lib/offline";
 import { useMemberSession } from "./member-session";
-import { useQueryClient } from "@tanstack/react-query";
+import { clearActiveQueryClient } from "@/lib/query-client-ref";
 import { notifyAuthChange } from "@/lib/auth-presence";
 export function SiteHeader() {
   const { signedIn } = useMemberSession();
   const { locale, selectLocale } = useLocale();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   async function signOut() {
     const { supabase } = await import("@/integrations/supabase/client");
     await supabase.auth.signOut();
-    await queryClient.cancelQueries();
-    queryClient.clear();
+    await clearActiveQueryClient();
     await clearMemberCache();
     notifyAuthChange();
     await navigate({ to: "/auth", replace: true });

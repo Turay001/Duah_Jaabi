@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   Outlet,
   Link,
@@ -9,13 +9,17 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { detectSignedIn, subscribeAuthPresence } from "@/lib/auth-presence";
 import { installAuthFetch } from "@/lib/auth-fetch";
+import { ensureActiveQueryClient } from "@/lib/query-client-ref";
+import { QUERY_FREE_PATHS } from "@/router";
 import { MemberSessionContext } from "@/components/member-session";
 import { LocaleProvider, useLocale } from "@/components/locale-provider";
 import { ORG_NAME } from "@/lib/config";
 import { t } from "@/lib/i18n";
+
+import { LazyQueryProvider, preloadQueryProvider } from "@/components/query-provider-lazy";
 
 import appCss from "../styles.css?url";
 import { SiteHeader, SiteFooter } from "@/components/site-shell";
@@ -103,6 +107,19 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "apple-touch-icon", href: "/icon-192.png" },
     ],
   }),
+  // Public pages start without react-query. On client navigation into a
+  // query-backed route, create its QueryClient before child loaders run.
+  // On SSR the router already created a per-request client in context.
+  beforeLoad: async ({ location, context }) => {
+    if (
+      QUERY_FREE_PATHS.has(location.pathname) ||
+      typeof window === "undefined" ||
+      context.queryClient
+    )
+      return;
+    await preloadQueryProvider();
+    context.queryClient = await ensureActiveQueryClient();
+  },
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
@@ -184,22 +201,27 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
+  // Router context is consistent between SSR and client hydration, including
+  // redirects; never branch on a client-only global here.
   const { queryClient } = Route.useRouteContext();
-
+  const content = (
+    <LocaleProvider>
+      <LocalizedLayout />
+    </LocaleProvider>
+  );
+  if (!queryClient) return content;
   return (
-    <QueryClientProvider client={queryClient}>
-      <LocaleProvider>
-        <LocalizedLayout />
-      </LocaleProvider>
-    </QueryClientProvider>
+    <Suspense fallback={null}>
+      <LazyQueryProvider client={queryClient}>{content}</LazyQueryProvider>
+    </Suspense>
   );
 }
 
 function LocalizedLayout() {
   // Re-renders the shell and routes when the selected locale dictionary loads.
   useLocale();
-  const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+  const { queryClient } = Route.useRouteContext();
   const [signedIn, setSignedIn] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -211,7 +233,7 @@ function LocalizedLayout() {
     const unsubscribe = subscribeAuthPresence(() => {
       refresh();
       void router.invalidate();
-      void queryClient.invalidateQueries();
+      void queryClient?.invalidateQueries();
     });
     refresh();
     return unsubscribe;
