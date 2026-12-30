@@ -19,7 +19,7 @@ import { PageError, PageNotFound } from "@/components/route-feedback";
 export const Route = createLazyFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
   errorComponent: PageError,
-  notFoundComponent: PageNotFound
+  notFoundComponent: PageNotFound,
 });
 
 type CardData = {
@@ -314,7 +314,7 @@ function Dashboard() {
                 )}
               </p>
               {(profile?.status === "DRAFT" || profile?.status === "REJECTED") && (
-                <Link to="/register" search={{ step: 2 }} className="button">
+                <Link to="/register" search={{ step: 1 }} className="button">
                   {t("Continue registration")}
                   <ArrowRight size={16} />
                 </Link>
@@ -362,7 +362,11 @@ function Dashboard() {
                 </button>
               </span>
             ) : (
-              <button className="subtle-button" disabled={deletion.isPending} onClick={() => setConfirmDelete(true)}>
+              <button
+                className="subtle-button"
+                disabled={deletion.isPending}
+                onClick={() => setConfirmDelete(true)}
+              >
                 {t("Request deletion")}
               </button>
             )}

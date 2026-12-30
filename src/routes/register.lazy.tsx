@@ -1,12 +1,13 @@
-import { createLazyFileRoute } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
 import { ShieldCheck } from "lucide-react";
 import { LOCALES, t, type Locale } from "@/lib/i18n";
 import { useLocale } from "@/components/locale-provider";
 import { PageError, PageNotFound, PageLoading } from "@/components/route-feedback";
 import { useMemberSession } from "@/components/member-session";
-import { chapterOptions, draftOptions } from "@/lib/member.queries";
+import { draftOptions } from "@/lib/member.queries";
+import { REGISTRATION_STEPS, REGISTRATION_STEP_COUNT } from "@/lib/registration-steps";
 
 const RegisterSteps = lazy(() =>
   import("@/components/register-form").then((m) => ({ default: m.RegisterSteps })),
@@ -21,10 +22,16 @@ export const Route = createLazyFileRoute("/register")({
 function Register() {
   const { locale, selectLocale } = useLocale();
   const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/register" });
   const { signedIn } = useMemberSession();
   const draft = useQuery({ ...draftOptions, enabled: signedIn });
   const submitted = draft.data?.status === "PENDING" || draft.data?.status === "APPROVED";
-  const current = submitted ? 4 : Math.min(3, Math.max(2, search.step ?? 2));
+  const rawStep = Number(search.step ?? 1);
+  const current =
+    Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= REGISTRATION_STEP_COUNT ? rawStep : 1;
+  const displayStep = submitted ? REGISTRATION_STEP_COUNT : current;
+  const currentMeta =
+    REGISTRATION_STEPS.find((s) => s.step === displayStep) ?? REGISTRATION_STEPS[0];
 
   return (
     <main className="form-layout">
@@ -46,19 +53,47 @@ function Register() {
         </div>
       </aside>
       <section className="form-panel">
-        <div className="form-stepper" aria-label="Registration progress">
-          {[1, 2, 3, 4].map((n) => (
-            <span key={n} className={n <= current ? "done" : ""} />
-          ))}
-        </div>
+        <nav className="form-stepper wizard-stepper" aria-label={t("Registration progress")}>
+          <ol className="wizard-steps">
+            {REGISTRATION_STEPS.map((item) => {
+              const n = item.step;
+              const isDone = submitted || n < current;
+              const isCurrent = !submitted && n === current;
+              const inner = (
+                <>
+                  <span className="wizard-step-num" aria-hidden="true">
+                    {isDone ? "✓" : n}
+                  </span>
+                  <span className="wizard-step-text">
+                    <span className="wizard-step-name">{t(item.title)}</span>
+                    <span className="wizard-step-tag">
+                      {t(item.required ? "Required" : "Optional")}
+                    </span>
+                  </span>
+                </>
+              );
+              return (
+                <li key={n}>
+                  {submitted ? (
+                    <div className={`wizard-step done${isCurrent ? " current" : ""}`}>{inner}</div>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`wizard-step${isCurrent ? " current" : ""}${isDone ? " done" : ""}`}
+                      aria-current={isCurrent ? "step" : undefined}
+                      onClick={() => void navigate({ to: ".", search: { step: n } })}
+                    >
+                      {inner}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
         <div className="register-topbar">
           <span className="step-label">
-            {t("STEP")} {current} {t("OF")} 4 -{" "}
-            {t(
-              ["Membership form (A-F)", "Photo & declaration (G)", "Your next chapter"][
-                current - 2
-              ] ?? "Membership form (A-F)",
-            )}
+            {t("STEP")} {displayStep} {t("OF")} {REGISTRATION_STEP_COUNT} - {t(currentMeta.title)}
           </span>
           <label className="register-locale">
             {t("Language")}
@@ -77,7 +112,7 @@ function Register() {
           </label>
         </div>
         <Suspense fallback={<p>{t("Loading your registration…")}</p>}>
-          <RegisterSteps current={current as 2 | 3 | 4} />
+          <RegisterSteps current={current} submitted={submitted} />
         </Suspense>
       </section>
     </main>
