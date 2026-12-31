@@ -55,19 +55,21 @@ values ('<USER_UUID>', 'super_admin', null);
 
 3. Sign in at `/admin`, enroll TOTP authenticator, confirm AAL2 gate.
 
-## Cloudflare / Wrangler (production)
+## Netlify (production)
 
-Set server-only secrets (values entered interactively; never commit):
+`netlify.toml` sets `command = "bun run build"` and `publish = "dist"`;
+`nitro.config.ts` uses the `netlify` preset for SSR + server functions.
 
-```sh
-wrangler secret put SUPABASE_URL
-wrangler secret put SUPABASE_PUBLISHABLE_KEY
-wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-wrangler secret put AUTH_MODE
-wrangler secret put CARD_SIGNING_KEY
-wrangler secret put MEMBER_ENCRYPTION_KEY
-wrangler secret put TURNSTILE_SECRET_KEY
-```
+Set server-only variables in Netlify Site configuration > Environment variables
+(values entered in the UI/CLI; never commit, never `VITE_` prefixed):
+
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `AUTH_MODE=email` (plain, non-secret)
+- `CARD_SIGNING_KEY`
+- `MEMBER_ENCRYPTION_KEY`
+- `TURNSTILE_SECRET_KEY` (required; production fails closed with 503 without it)
 
 Public build vars:
 
@@ -88,7 +90,7 @@ Public build vars:
 
 - Real email delivery / SMTP provider deliverability (SPF/DKIM/inbox placement).
 - Hosted Supabase email OTP behavior and templates.
-- Cloudflare production deployment/domain/TLS.
+- Netlify production deployment/domain/TLS.
 - Real-device camera/photo upload behavior on low-end Android.
 - Turnstile production behavior.
 - SMS provider delivery/cost in Sierra Leone (only relevant if `sms_otp` enabled later).

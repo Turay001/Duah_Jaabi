@@ -259,28 +259,41 @@ that both buckets exist and are private.
 3. Sign in at `/admin`, enroll an authenticator app (TOTP) on the Admin MFA
    gate, and confirm admin actions require AAL2 before any member data opens.
 
-## 8) Cloudflare production deploy
+## 8) Netlify production deploy
 
-Set server-only secrets interactively with Wrangler (never in committed files):
+`netlify.toml` overrides any TanStack Start UI build settings with
+`command = "bun run build"` and `publish = "dist"`. `nitro.config.ts` uses the
+`netlify` preset, which emits static files to `dist/` and the SSR + server-function
+catch-all to `.netlify/functions-internal/server/server.mjs` (`path: "/*"`,
+`preferStatic: true`, `nodeBundler: "none"`).
 
-```sh
-wrangler secret put SUPABASE_URL
-wrangler secret put SUPABASE_PUBLISHABLE_KEY
-wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-wrangler secret put CARD_SIGNING_KEY
-wrangler secret put MEMBER_ENCRYPTION_KEY
-wrangler secret put TURNSTILE_SECRET_KEY
-```
+Set **public build-time variables** in Netlify (Site configuration >
+Environment variables):
 
-Set `AUTH_MODE=email` as a **plain (non-secret)** variable in Cloudflare
-Dashboard > Workers & Pages > Settings > Variables (or `wrangler.toml [vars]`),
-matching `VITE_AUTH_MODE=email`; also set `VITE_SUPABASE_URL`,
-`VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_TURNSTILE_SITE_KEY` as public
-build-time variables. Do **not** put `AUTH_MODE` in `wrangler secret put`.
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY`
+- `VITE_AUTH_MODE=email`
+- `VITE_TURNSTILE_SITE_KEY`
 
-- [ ] Deploy/preview using the project's normal workflow (`npm run deploy` /
-      Wrangler as configured) and confirm the public build has the `VITE_*`
-      values set.
+Set **server-only variables** in the same Netlify environment (never `VITE_`
+prefixed, never committed):
+
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `AUTH_MODE=email` (plain non-secret variable, matching `VITE_AUTH_MODE`)
+- `CARD_SIGNING_KEY`
+- `MEMBER_ENCRYPTION_KEY`
+- `TURNSTILE_SECRET_KEY` (required in production; the server fails closed with
+  503 without it)
+
+Note: Netlify Functions default to a 60 s synchronous limit and a 6 MB buffered
+payload (~4.5 MB binary after Base64 encoding), which affects photo uploads.
+
+- [ ] Trigger a deploy from `main` and confirm the build emits `dist/` plus the
+      `server handler` Netlify Function (no `dist/client` publish error).
+- [ ] Run `python scripts/probe-public.py --base-url <public-url>` (read-only
+      SSR + hydration checks on public routes) and confirm 0 page errors.
 - [ ] Confirm custom domain and TLS are active.
 - [ ] Confirm no production keys exist in `.env.local`, git, client bundle, or
       logs on this machine.

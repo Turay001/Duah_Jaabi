@@ -8,7 +8,7 @@ active members in 12 months.
 
 Built with TanStack Start, TanStack Router, TanStack Query, React 19, Tailwind 4,
 shadcn/Radix primitives, plain Supabase (Postgres/Auth/Storage), `vite-plugin-pwa`,
-Vitest + jsdom and Playwright. Target runtime: Cloudflare (Nitro).
+Vitest + jsdom and Playwright. Target runtime: Netlify Functions (Nitro).
 
 ## What is included
 
@@ -134,17 +134,17 @@ Local email OTP codes go to Mailpit at `http://127.0.0.1:54324`; local `sms_otp`
 bunx tsc --noEmit
 bun run test                          # Vitest unit tests
 bun run test:rls                      # access-rule tests (local Supabase in CI; staging when configured)
-bun run build                         # client + SSR + Nitro Cloudflare build
+bun run build                         # client + SSR + Nitro Netlify build
 python scripts/perf-budget.py         # Moto G4 / Fast 3G measured budget
 python tests/e2e/local_flow.py        # real local Supabase Playwright E2E (360px)
 ```
 
-`.github/workflows/ci.yml` starts local Supabase (Docker on GitHub runners), applies migrations from empty, seeds, and runs typecheck, unit tests, the RLS suite, build, performance budget and the real Playwright E2E on every push and PR. `bun run preview` is not usable with this Nitro Cloudflare output; the perf script serves `.output/public` with gzip and proxies SSR to `.output/server/index.mjs`.
+`.github/workflows/ci.yml` starts local Supabase (Docker on GitHub runners), applies migrations from empty, seeds, and runs typecheck, unit tests, the RLS suite, build, performance budget and the real Playwright E2E on every push and PR. `bun run preview` serves `dist/` plus the generated Netlify function handler (SSR + server functions); the perf script serves `dist/` with gzip and proxies SSR to `scripts/serve-netlify-function.mjs`.
 
 ## Performance budget (CI-enforced)
 
 Measured with `python scripts/perf-budget.py` against the production build
-(`.output/public` + `.output/server/index.mjs`) in Chromium emulating Moto G4,
+(`dist/` + `.netlify/functions-internal/server/server.mjs`) in Chromium emulating Moto G4,
 Fast 3G (1.6 Mbps down, 150 ms RTT) and 4× CPU throttling, cache disabled,
 360px viewport:
 
@@ -158,7 +158,7 @@ CI fails on any overage. Locale dictionaries, QR code generation, zod
 validation, photo compression, registration steps 2–4 and the Supabase auth
 SDK are lazy-loaded and excluded from the initial shell and SW precache.
 
-## Deploy (live Supabase + Cloudflare)
+## Deploy (live Supabase + Netlify)
 
 Owner-only steps, including custom SMTP, branded email OTP template, migrations,
 secrets and verification, are in [`docs/go-live-checklist.md`](docs/go-live-checklist.md).
@@ -173,9 +173,15 @@ secrets and verification, are in [`docs/go-live-checklist.md`](docs/go-live-chec
    `VITE_AUTH_MODE=email` / `VITE_TURNSTILE_SITE_KEY` for the production build,
    and server-only `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
    `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_MODE=email`, `CARD_SIGNING_KEY`,
-   `MEMBER_ENCRYPTION_KEY`, `TURNSTILE_SECRET_KEY` as Cloudflare secrets.
+   `MEMBER_ENCRYPTION_KEY`, `TURNSTILE_SECRET_KEY` as Netlify environment
+   variables (server-side only; never prefixed with `VITE_`).
 4. Confirm both storage buckets (`member-photos`, `paper-forms`) are private,
    create the first `super_admin` with TOTP (AAL2), and smoke-test on real phones.
+
+`netlify.toml` sets `command = "bun run build"` and `publish = "dist"`; Nitro's
+`netlify` preset emits the SSR catch-all function in `.netlify/functions-internal/server/`.
+After a deploy, `python scripts/probe-public.py --base-url <public-url>` runs
+read-only SSR and hydration checks on public routes.
 
 Never commit `.env`, tokens, passwords, or SMTP/Turnstile credentials to the repo.
 
