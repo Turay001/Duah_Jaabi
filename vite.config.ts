@@ -13,9 +13,13 @@ function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-// The client build emits to .output/public (Nitro's public dir). Precache only the
+// Must match the preset choice in nitro.config.ts.
+const isNetlifyBuild = process.env["NETLIFY"] === "true";
+
+// The client build emits to Nitro's public dir, which depends on the preset. Precache only the
 // shared shell so the first visit stays inside the low-bandwidth budget; route
 // chunks and card assets are cached on demand by the /assets/ CacheFirst runtime rule.
+const publicOutDir = isNetlifyBuild ? "dist" : ".output/public";
 const shellPrecache = ["**/*.{css,js,webp,webmanifest}"];
 const routeChunkIgnores = [
   "**/assets/{client,browser,phone-login,dashboard,admin,register,profile,verify._token,qrcode,sonner,about,privacy,terms,useMutation,files,route}-*.js",
@@ -24,6 +28,7 @@ const routeChunkIgnores = [
 ];
 
 export default defineConfig({
+  define: { __NETLIFY_BUILD__: JSON.stringify(isNetlifyBuild) },
   resolve: {
     tsconfigPaths: true,
     alias: {
@@ -58,14 +63,14 @@ export default defineConfig({
       },
     },
     ...VitePWA({
-      outDir: ".output/public",
+      outDir: publicOutDir,
       registerType: "autoUpdate",
       injectRegister: null,
       devOptions: { enabled: false },
       manifest: false,
       workbox: {
         navigateFallback: null,
-        globDirectory: ".output/public",
+        globDirectory: publicOutDir,
         globPatterns: shellPrecache,
         globIgnores: routeChunkIgnores,
         additionalManifestEntries: [

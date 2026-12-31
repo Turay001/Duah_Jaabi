@@ -5,6 +5,10 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizePhone, phonePattern } from "@/lib/registration-core";
 import { failureUpdate, throttleDecision, type ThrottleRow } from "@/lib/auth-throttle-core";
 import { verifyBotCheck } from "@/lib/bot-check";
+import { clientIp } from "@/lib/client-ip";
+
+/** Replaced at build time (see vite.config.ts). */
+declare const __NETLIFY_BUILD__: boolean;
 
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters.").max(72);
 const emailSchema = z.string().trim().toLowerCase().email().max(254);
@@ -74,14 +78,7 @@ export const getLocalDevOtpCode = createServerFn({ method: "GET" })
   });
 
 function requestIp() {
-  const req = getRequest();
-  const h = req?.headers;
-  return (
-    h?.get("cf-connecting-ip") ||
-    h?.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    h?.get("x-real-ip") ||
-    "unknown"
-  );
+  return clientIp(getRequest()?.headers, __NETLIFY_BUILD__);
 }
 
 async function readThrottle(key: string) {
