@@ -13,7 +13,7 @@ function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-// The client build emits to .output/public (Nitro's public dir). Precache only the
+// The client build emits to dist (Nitro's Netlify public dir). Precache only the
 // shared shell so the first visit stays inside the low-bandwidth budget; route
 // chunks and card assets are cached on demand by the /assets/ CacheFirst runtime rule.
 const shellPrecache = ["**/*.{css,js,webp,webmanifest}"];
@@ -58,14 +58,14 @@ export default defineConfig({
       },
     },
     ...VitePWA({
-      outDir: ".output/public",
+      outDir: "dist",
       registerType: "autoUpdate",
       injectRegister: null,
       devOptions: { enabled: false },
       manifest: false,
       workbox: {
         navigateFallback: null,
-        globDirectory: ".output/public",
+        globDirectory: "dist",
         globPatterns: shellPrecache,
         globIgnores: routeChunkIgnores,
         additionalManifestEntries: [
