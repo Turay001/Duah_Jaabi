@@ -494,6 +494,7 @@ export const KEYS = [
   "Country of residence",
   "Loading countries…",
   "Loading phone codes…",
+  "The phone-country list could not be loaded.",
   "Members outside Sierra Leone join the International (Diaspora) chapter. Email sign-in works worldwide.",
   "Mobile number",
   "Phone Number (WhatsApp)",

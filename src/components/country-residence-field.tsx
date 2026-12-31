@@ -14,59 +14,53 @@ export function CountryResidenceField({
   error?: string;
 }) {
   const [countries, setCountries] = useState<Country[]>([]);
-  const [query, setQuery] = useState(value);
   const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const load = () => {
+    if (loaded || loading) return;
+    setLoading(true);
     setLoadError("");
     void loadCountries()
-      .then(setCountries)
+      .then((list) => {
+        setCountries(list);
+        setLoaded(true);
+      })
       .catch((e) => {
         setLoadError("The country list could not be loaded.");
         reportAppError(e, { boundary: "country_residence_field" });
-      });
+      })
+      .finally(() => setLoading(false));
   };
 
-  // A restored draft value needs the option label immediately.
   useEffect(() => {
-    if (value) load();
+    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-
-  useEffect(() => {
-    setQuery(value);
-  }, [value]);
-
-  const q = query.trim().toLowerCase();
-  const matches = q ? countries.filter((c) => c.name.toLowerCase().includes(q)) : countries;
+  }, []);
 
   return (
     <div className="field">
       <label htmlFor="country_of_residence">
         {t("Country of residence")} <span className="required-tag">(required)</span>
       </label>
-      <input
+      <select
         id="country_of_residence"
-        type="search"
-        list="country-residence-options"
-        value={query}
-        maxLength={100}
+        className="form-select"
+        value={value}
         autoComplete="country-name"
-        placeholder={t("Search for your country")}
         aria-invalid={Boolean(error)}
-        onFocus={load}
-        onPointerDown={load}
-        onChange={(e) => {
-          const next = e.target.value;
-          setQuery(next);
-          const exact = countries.find((c) => c.name.toLowerCase() === next.trim().toLowerCase());
-          onChange(exact ? exact.name : "");
-        }}
-      />
-      <datalist id="country-residence-options">
-        {matches.map((c) => (
-          <option key={c.code} value={c.name} />
+        disabled={loading && countries.length === 0}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">
+          {loading && countries.length === 0 ? t("Loading countries…") : t("Choose a country")}
+        </option>
+        {countries.map((country) => (
+          <option key={country.code} value={country.name}>
+            {country.name}
+          </option>
         ))}
-      </datalist>
+      </select>
       <small>
         {t(
           "Members outside Sierra Leone join the International (Diaspora) chapter. Email sign-in works worldwide.",

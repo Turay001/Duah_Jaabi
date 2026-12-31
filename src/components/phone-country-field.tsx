@@ -31,11 +31,16 @@ export function PhoneCountryField({
   const [countryCode, setCountryCode] = useState("");
   const [hint, setHint] = useState("");
   const [hintActive, setHintActive] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const emitted = useRef<string | null>(null);
   const dialRef = useRef("");
   const nationalRef = useRef("");
 
   const load = () => {
+    if (loading || countries.length > 0) return;
+    setLoading(true);
+    setLoadError("");
     void loadCountries()
       .then((list) => {
         setCountries(list);
@@ -50,13 +55,17 @@ export function PhoneCountryField({
           }
         }
       })
-      .catch((e) => reportAppError(e, { boundary: "phone_country_field" }));
+      .catch((e) => {
+        setLoadError("The phone-country list could not be loaded.");
+        reportAppError(e, { boundary: "phone_country_field" });
+      })
+      .finally(() => setLoading(false));
   };
 
   // A restored phone number needs the option label immediately; otherwise wait
   // for the user to touch the field before loading the country/calling-code data.
   useEffect(() => {
-    if (value) load();
+    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -100,10 +109,9 @@ export function PhoneCountryField({
       <div className="phone-country-row">
         <select
           aria-label={t("Country calling code")}
+          className="form-select"
           value={countryCode}
-          disabled={readOnly}
-          onFocus={load}
-          onPointerDown={load}
+          disabled={readOnly || (loading && countries.length === 0)}
           onChange={(e) => {
             const code = e.target.value;
             const country = countries.find((c) => c.code === code);
@@ -114,7 +122,9 @@ export function PhoneCountryField({
             emit(next, nationalRef.current);
           }}
         >
-          <option value="">{t("Code")}</option>
+          <option value="">
+            {loading && countries.length === 0 ? t("Loading phone codes…") : t("Code")}
+          </option>
           {dialOptions.map((c) => (
             <option key={c.code} value={c.code}>
               {c.name} (+{c.dial})
@@ -150,6 +160,14 @@ export function PhoneCountryField({
           : ""}
       </small>
       {message && <small className="error-text">{t(message)}</small>}
+      {loadError && (
+        <small className="error-text" role="status">
+          {t(loadError)}{" "}
+          <button type="button" className="text-button" onClick={load}>
+            {t("Try again")}
+          </button>
+        </small>
+      )}
     </div>
   );
 }

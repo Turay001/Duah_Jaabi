@@ -183,7 +183,13 @@ export function SelectField({
       ) : (
         <span className="optional-tag"> (optional)</span>
       )}
-      <select id={id} value={value} required={required} onChange={(e) => onChange(e.target.value)}>
+      <select
+        id={id}
+        className="form-select"
+        value={value}
+        required={required}
+        onChange={(e) => onChange(e.target.value)}
+      >
         <option value="">{t(placeholder)}</option>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
