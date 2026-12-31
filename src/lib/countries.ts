@@ -5,6 +5,7 @@ export {
   e164Pattern,
   splitE164,
   toE164,
+  phoneCountryOptions,
   type Country,
 } from "@/lib/countries-core";
 

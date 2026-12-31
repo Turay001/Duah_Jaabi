@@ -7,8 +7,9 @@ import {
   normalizePhone,
   registrationSchema,
   phonePattern,
+  optionalValidationError,
 } from "@/lib/registration";
-import { e164Pattern, splitE164, toE164 } from "@/lib/countries";
+import { e164Pattern, phoneCountryOptions, splitE164, toE164 } from "@/lib/countries";
 
 const chapter = "11111111-1111-4111-8111-111111111111";
 const details = registrationSchema.parse({
@@ -114,5 +115,34 @@ describe("global registration helpers", () => {
         chapter_id: chapters[1].id,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("optional field validation", () => {
+  it("rejects negative children counts", () => {
+    expect(optionalValidationError("A", { children_count: "-1" })?.field).toBe("children_count");
+  });
+  it("accepts zero or positive whole children counts", () => {
+    expect(optionalValidationError("A", { children_count: "0" })).toBeNull();
+    expect(optionalValidationError("A", { children_count: "3" })).toBeNull();
+  });
+  it("validates optional email and phones", () => {
+    expect(optionalValidationError("B", { email: "not-an-email" })?.field).toBe("email");
+    expect(optionalValidationError("B", { alt_phone: "123" })?.field).toBe("alt_phone");
+    expect(optionalValidationError("E", { next_of_kin_phone: "123" })?.field).toBe(
+      "next_of_kin_phone",
+    );
+  });
+});
+
+describe("phone country options", () => {
+  it("keeps countries sharing a dial code as distinct unique ISO choices", () => {
+    const options = phoneCountryOptions([
+      { code: "GB", dial: "44", name: "United Kingdom" },
+      { code: "GG", dial: "44", name: "Guernsey" },
+      { code: "US", dial: "1", name: "United States" },
+      { code: "CA", dial: "1", name: "Canada" },
+    ]);
+    expect(options.map((country) => country.code)).toEqual(["GB", "GG", "US", "CA"]);
   });
 });

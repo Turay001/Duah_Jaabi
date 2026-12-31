@@ -85,3 +85,42 @@ export function consentError(
   return null;
 }
 export type RegistrationData = z.infer<typeof registrationSchema>;
+
+export function optionalValidationError(
+  section: "A" | "B" | "C" | "D" | "E" | "F",
+  fields: {
+    children_count?: string;
+    alt_phone?: string;
+    email?: string;
+    next_of_kin_phone?: string;
+  },
+): { field: string; message: string } | null {
+  if (section === "A" && fields.children_count?.trim()) {
+    const count = Number(fields.children_count);
+    if (!/^\d+$/.test(fields.children_count.trim()) || !Number.isInteger(count) || count < 0) {
+      return { field: "children_count", message: "Children count cannot be negative." };
+    }
+  }
+  if (section === "B") {
+    if (fields.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.trim())) {
+      return { field: "email", message: "Enter a valid email address." };
+    }
+    if (fields.alt_phone?.trim() && !phoneSchema.safeParse(fields.alt_phone).success) {
+      return {
+        field: "alt_phone",
+        message: "Enter an alternative phone number with its country code.",
+      };
+    }
+  }
+  if (
+    section === "E" &&
+    fields.next_of_kin_phone?.trim() &&
+    !phoneSchema.safeParse(fields.next_of_kin_phone).success
+  ) {
+    return {
+      field: "next_of_kin_phone",
+      message: "Enter the next-of-kin phone number with its country code.",
+    };
+  }
+  return null;
+}

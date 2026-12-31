@@ -21,6 +21,15 @@ export function parseCountries(raw: string): Country[] {
     });
 }
 
+export function phoneCountryOptions(countries: Country[]): Country[] {
+  return countries.filter(
+    (country, index) =>
+      countries.findIndex(
+        (candidate) => candidate.code === country.code && candidate.dial === country.dial,
+      ) === index,
+  );
+}
+
 /** Build E.164 from a chosen dial code and national number; strips formatting. */
 export function toE164(dial: string, national: string): string {
   const d = dial.replace(/\D/g, "");

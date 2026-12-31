@@ -15,13 +15,18 @@ import {
 export const getChapters = createServerFn({ method: "GET" }).handler(async () => {
   try {
     const { publicClient } = await import("./membership.server");
-    const { data, error } = await publicClient()
+    const query = publicClient()
       .from("chapters")
       .select("id,name,region,international,branch_code")
       .order("name");
-    return error ? [] : (data ?? []);
-  } catch {
-    return [];
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Chapter service timed out")), 8000),
+    );
+    const { data, error } = await Promise.race([query, timeout]);
+    if (error) throw new Error(error.message || "The chapter service could not be loaded.");
+    return data ?? [];
+  } catch (error) {
+    throw error instanceof Error ? error : new Error("The chapter service could not be loaded.");
   }
 });
 export const getDraft = createServerFn({ method: "GET" })

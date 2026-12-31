@@ -49,6 +49,7 @@ import {
 } from "@/lib/paper-form-core";
 import { RadioGroup, SelectField, TextField } from "@/components/paper-form-fields";
 import { REGISTRATION_STEP_COUNT } from "@/lib/registration-steps";
+import { optionalValidationError } from "@/lib/registration";
 
 type Draft = {
   full_name?: string | null;
@@ -159,6 +160,7 @@ export function RegisterSteps({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingSection, setSavingSection] = useState<SectionId | null>(null);
+  const [optionalErrors, setOptionalErrors] = useState<Record<string, string>>({});
   const [photoUrl, setPhotoUrl] = useState("");
   const [verifyAction, setVerifyAction] = useState<VerifyIntent | null>(null);
   const [pendingAction, setPendingAction] = useState<VerifyIntent | null>(null);
@@ -364,6 +366,13 @@ export function RegisterSteps({
 
   async function goNextOptional(section: SectionId, nextStep: number) {
     setError("");
+    const optionalProblem = optionalValidationError(section, optional);
+    if (optionalProblem) {
+      setOptionalErrors({ [optionalProblem.field]: optionalProblem.message });
+      setError(optionalProblem.message);
+      return;
+    }
+    setOptionalErrors({});
     if (signedIn && !isSubmitted) {
       try {
         await persistSection(section);
@@ -377,35 +386,36 @@ export function RegisterSteps({
 
   async function submit() {
     setError("");
+    if (saving || uploading) return;
     if (!phoneValue.startsWith("+") || !phonePattern.test(phoneValue)) {
       setError("Enter a valid phone number with its country code.");
       return;
     }
-    if (!signedIn) {
-      setVerifyAction("submit");
-      void warmVerifyComponents();
-      return;
-    }
     const { registrationSchema, consentSchema, consentError } = await import("@/lib/registration");
-    const parsed = registrationSchema.safeParse(details);
-    if (!parsed.success) {
+    const parsedBeforeAuth = registrationSchema.safeParse(details);
+    if (!parsedBeforeAuth.success) {
       const coreMissing =
         details.full_name.trim().length < 2 ||
         (details.sex !== "Male" && details.sex !== "Female") ||
         !details.country_of_residence.trim() ||
         !details.chapter_id;
-      setError(parsed.error.issues[0]?.message ?? "Please check your details.");
+      setError(parsedBeforeAuth.error.issues[0]?.message ?? "Please check your details.");
       if (coreMissing) goToStep(1);
       return;
     }
-    const c = consentSchema.safeParse(consent);
-    if (!c.success) {
+    const consentBeforeAuth = consentSchema.safeParse(consent);
+    if (!consentBeforeAuth.success) {
       setError("Please check your declaration.");
       return;
     }
-    const problem = consentError(parsed.data, c.data);
-    if (problem) {
-      setError(problem);
+    const consentProblem = consentError(parsedBeforeAuth.data, consentBeforeAuth.data);
+    if (consentProblem) {
+      setError(consentProblem);
+      return;
+    }
+    if (!signedIn) {
+      setVerifyAction("submit");
+      void warmVerifyComponents();
       return;
     }
     setSaving(true);
@@ -422,7 +432,13 @@ export function RegisterSteps({
           phone: phoneValue,
         },
       } as never);
-      await save({ data: { details: parsed.data, consent: c.data, submit: true } });
+      await save({
+        data: {
+          details: parsedBeforeAuth.data,
+          consent: consentBeforeAuth.data,
+          submit: true,
+        },
+      });
       setSubmittedStatus("PENDING");
       setSubmittedNow(true);
       await dashboard.refetch();
@@ -446,6 +462,8 @@ export function RegisterSteps({
       return;
     }
     void (action === "submit" ? submit() : saveAndContinue());
+    // Authentication actions are intentionally dispatched once after sign-in state changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn, pendingAction]);
 
   const lockedPhone =
@@ -493,10 +511,17 @@ export function RegisterSteps({
   ) : null;
 
   const chaptersUnavailable =
-    !chaptersQuery.isPending && chapterList.length === 0 ? (
+    !chaptersQuery.isPending && (chaptersQuery.error || chapterList.length === 0) ? (
       <div className="notice" role="status" style={{ marginTop: 16 }}>
-        {t("Chapters")}: {t("Please check your connection and try again.")}{" "}
-        <button type="button" className="text-button" onClick={() => void chaptersQuery.refetch()}>
+        {chaptersQuery.error?.message?.includes("timed out")
+          ? t("The chapter service is temporarily unavailable.")
+          : t("We couldn't load the chapters. Please try again.")}{" "}
+        <button
+          type="button"
+          className="text-button"
+          disabled={chaptersQuery.isPending}
+          onClick={() => void chaptersQuery.refetch()}
+        >
           {t("Try again")}
         </button>
       </div>
@@ -827,6 +852,7 @@ export function RegisterSteps({
             type="number"
             maxLength={4}
             value={optional.children_count}
+            error={optionalErrors["children_count"]}
             onChange={(v) => setOpt({ children_count: v })}
           />
 
@@ -844,6 +870,7 @@ export function RegisterSteps({
             label="Alternative Phone Number"
             type="tel"
             value={optional.alt_phone}
+            error={optionalErrors["alt_phone"]}
             onChange={(v) => setOpt({ alt_phone: v })}
           />
           <p className="field-group-num">12.</p>
@@ -852,6 +879,7 @@ export function RegisterSteps({
             label="Email Address"
             type="email"
             value={optional.email}
+            error={optionalErrors["email"]}
             onChange={(v) => setOpt({ email: v })}
           />
         </div>
@@ -922,7 +950,12 @@ export function RegisterSteps({
         <div className="wizard-group">
           <Suspense fallback={<p className="small-note">{t("Loading…")}</p>}>
             <LateSectionContent section="D" optional={optional} set={setOpt} />
-            <LateSectionContent section="E" optional={optional} set={setOpt} />
+            <LateSectionContent
+              section="E"
+              optional={optional}
+              set={setOpt}
+              errors={optionalErrors}
+            />
           </Suspense>
         </div>
         {errorAlert}

@@ -12,10 +12,12 @@ export function LateSectionContent({
   section,
   optional,
   set,
+  errors = {},
 }: {
   section: "D" | "E" | "F";
   optional: OptionalFields;
   set: (patch: Partial<OptionalFields>) => void;
+  errors?: Record<string, string>;
 }) {
   if (section === "D") {
     return (
@@ -86,6 +88,7 @@ export function LateSectionContent({
           type="tel"
           value={optional.next_of_kin_phone}
           onChange={(v) => set({ next_of_kin_phone: v })}
+          error={errors["next_of_kin_phone"]}
         />
         <p className="field-group-num">22.</p>
         <TextField

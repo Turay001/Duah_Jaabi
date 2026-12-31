@@ -60,7 +60,8 @@ function Register() {
           <ol className="wizard-steps">
             {REGISTRATION_STEPS.map((item) => {
               const n = item.step;
-              const isDone = submitted || n < current;
+              const isDone = submitted;
+              const isVisited = !submitted && n < current;
               const isCurrent = !submitted && n === current;
               const inner = (
                 <>
@@ -70,7 +71,7 @@ function Register() {
                   <span className="wizard-step-text">
                     <span className="wizard-step-name">{t(item.title)}</span>
                     <span className="wizard-step-tag">
-                      {t(item.required ? "Required" : "Optional")}
+                      {isVisited ? t("Visited") : t(item.required ? "Required" : "Optional")}
                     </span>
                   </span>
                 </>

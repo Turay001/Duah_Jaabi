@@ -6,6 +6,7 @@ import {
   loadCountries,
   splitE164,
   toE164,
+  phoneCountryOptions,
   type Country,
 } from "@/lib/countries";
 import { reportAppError } from "@/lib/error-reporting";
@@ -27,6 +28,7 @@ export function PhoneCountryField({
   const [countries, setCountries] = useState<Country[]>([]);
   const [dial, setDial] = useState("");
   const [national, setNational] = useState("");
+  const [countryCode, setCountryCode] = useState("");
   const [hint, setHint] = useState("");
   const [hintActive, setHintActive] = useState(false);
   const emitted = useRef<string | null>(null);
@@ -42,6 +44,7 @@ export function PhoneCountryField({
           if (h) {
             dialRef.current = h.dial;
             setDial(h.dial);
+            setCountryCode(h.code);
             setHint(h.code);
             setHintActive(true);
           }
@@ -64,16 +67,14 @@ export function PhoneCountryField({
     nationalRef.current = parts.national;
     setDial(parts.dial);
     setNational(parts.national);
-  }, [value]);
+    if (countries.length) {
+      const match = countries.find((c) => c.dial === parts.dial);
+      if (match) setCountryCode(match.code);
+    }
+  }, [value, countries]);
 
   const dialOptions = useMemo(() => {
-    const seen = new Set<string>();
-    return countries.filter((c) => {
-      const key = `${c.dial}|${c.name}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return phoneCountryOptions(countries);
   }, [countries]);
 
   const emit = (nextDial: string, nextNational: string) => {
@@ -99,12 +100,15 @@ export function PhoneCountryField({
       <div className="phone-country-row">
         <select
           aria-label={t("Country calling code")}
-          value={dial}
+          value={countryCode}
           disabled={readOnly}
           onFocus={load}
           onPointerDown={load}
           onChange={(e) => {
-            const next = e.target.value;
+            const code = e.target.value;
+            const country = countries.find((c) => c.code === code);
+            const next = country?.dial ?? "";
+            setCountryCode(code);
             setDial(next);
             setHintActive(false);
             emit(next, nationalRef.current);
@@ -112,7 +116,7 @@ export function PhoneCountryField({
         >
           <option value="">{t("Code")}</option>
           {dialOptions.map((c) => (
-            <option key={`${c.code}-${c.dial}`} value={c.dial}>
+            <option key={c.code} value={c.code}>
               {c.name} (+{c.dial})
             </option>
           ))}

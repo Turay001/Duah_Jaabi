@@ -14,6 +14,7 @@ export function TextField({
   autoComplete,
   hint,
   readOnly = false,
+  error = "",
 }: {
   id: string;
   label: string;
@@ -27,6 +28,7 @@ export function TextField({
   autoComplete?: string;
   hint?: string;
   readOnly?: boolean;
+  error?: string | undefined;
 }) {
   return (
     <label className="field" htmlFor={id}>
@@ -46,8 +48,10 @@ export function TextField({
         required={required}
         readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
+        aria-invalid={Boolean(error)}
       />
       {hint && <small>{hint}</small>}
+      {error && <small className="error-text">{t(error)}</small>}
     </label>
   );
 }
