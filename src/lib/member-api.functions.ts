@@ -15,7 +15,10 @@ import {
 export const getChapters = createServerFn({ method: "GET" }).handler(async () => {
   try {
     const { publicClient } = await import("./membership.server");
-    const { data, error } = await publicClient().from("chapters").select("*").order("name");
+    const { data, error } = await publicClient()
+      .from("chapters")
+      .select("id,name,region,international,branch_code")
+      .order("name");
     return error ? [] : (data ?? []);
   } catch {
     return [];

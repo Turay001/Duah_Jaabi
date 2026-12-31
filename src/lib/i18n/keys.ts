@@ -350,6 +350,7 @@ export const KEYS = [
   "Tell us a little about yourself",
   "Temporary password (show this once, then give it to the member):",
   "Terms of membership",
+  "The country list could not be loaded.",
   "Tertiary",
   "The member must change it after signing in. This password is not stored in plain text and will not be shown again.",
   "These details follow the Duah Jaabi paper form. Required fields are marked. Your progress saves as you move between sections.",

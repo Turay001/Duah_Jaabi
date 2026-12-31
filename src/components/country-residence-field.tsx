@@ -15,10 +15,16 @@ export function CountryResidenceField({
 }) {
   const [countries, setCountries] = useState<Country[]>([]);
   const [query, setQuery] = useState(value);
-  const load = () =>
+  const [loadError, setLoadError] = useState("");
+  const load = () => {
+    setLoadError("");
     void loadCountries()
       .then(setCountries)
-      .catch((e) => reportAppError(e, { boundary: "country_residence_field" }));
+      .catch((e) => {
+        setLoadError("The country list could not be loaded.");
+        reportAppError(e, { boundary: "country_residence_field" });
+      });
+  };
 
   // A restored draft value needs the option label immediately.
   useEffect(() => {
@@ -61,28 +67,19 @@ export function CountryResidenceField({
           <option key={c.code} value={c.name} />
         ))}
       </datalist>
-      <select
-        aria-label={t("Choose your country of residence from the list")}
-        value={value}
-        onFocus={load}
-        onPointerDown={load}
-        onChange={(e) => {
-          onChange(e.target.value);
-          setQuery(e.target.value);
-        }}
-      >
-        <option value="">{t("Choose a country")}</option>
-        {matches.map((c) => (
-          <option key={c.code} value={c.name}>
-            {c.name}
-          </option>
-        ))}
-      </select>
       <small>
         {t(
           "Members outside Sierra Leone join the International (Diaspora) chapter. Email sign-in works worldwide.",
         )}
       </small>
+      {loadError && (
+        <small className="error-text" role="status">
+          {t(loadError)}{" "}
+          <button type="button" className="text-button" onClick={load}>
+            {t("Try again")}
+          </button>
+        </small>
+      )}
       {error && <small className="error-text">{t(error)}</small>}
     </div>
   );
