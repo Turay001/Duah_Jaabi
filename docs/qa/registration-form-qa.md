@@ -170,3 +170,16 @@ Users may complete verification and later discover multiple incomplete fields.
 - Unit/integration tests: passed.
 - Production build: passed.
 - Netlify deployment: not claimed verified until the latest commit is deployed.
+
+## Performance Budget Verification
+
+- `/`: 19.3 KB transferred; LCP below 3 seconds.
+- `/register`: 129.6 KB transferred; LCP 1172.3 ms after the final bundle.
+- `/login`: 130.7 KB transferred; LCP 1108.9 ms.
+- `/register` route-specific compressed JS: 3.1 KB.
+- Static checks for service worker, PWA precache, web fonts, metadata images, and WebP
+  content images passed.
+
+The performance script's proxy now retries temporary `ConnectionRefusedError` responses
+while the Nitro SSR process starts, preventing startup-race proxy requests from producing
+false budget failures.

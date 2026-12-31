@@ -49,7 +49,44 @@ import {
 } from "@/lib/paper-form-core";
 import { RadioGroup, SelectField, TextField } from "@/components/paper-form-fields";
 import { REGISTRATION_STEP_COUNT } from "@/lib/registration-steps";
-import { optionalValidationError } from "@/lib/registration";
+
+function optionalValidationError(
+  section: SectionId,
+  fields: OptionalFields,
+): { field: string; message: string } | null {
+  if (section === "A" && fields.children_count.trim()) {
+    const count = Number(fields.children_count);
+    if (!/^\d+$/.test(fields.children_count.trim()) || !Number.isInteger(count) || count < 0) {
+      return { field: "children_count", message: "Children count cannot be negative." };
+    }
+  }
+  if (section === "B") {
+    if (fields.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.trim())) {
+      return { field: "email", message: "Enter a valid email address." };
+    }
+    if (
+      fields.alt_phone.trim() &&
+      (!fields.alt_phone.trim().startsWith("+") || !phonePattern.test(fields.alt_phone.trim()))
+    ) {
+      return {
+        field: "alt_phone",
+        message: "Enter an alternative phone number with its country code.",
+      };
+    }
+  }
+  if (
+    section === "E" &&
+    fields.next_of_kin_phone.trim() &&
+    (!fields.next_of_kin_phone.trim().startsWith("+") ||
+      !phonePattern.test(fields.next_of_kin_phone.trim()))
+  ) {
+    return {
+      field: "next_of_kin_phone",
+      message: "Enter the next-of-kin phone number with its country code.",
+    };
+  }
+  return null;
+}
 
 type Draft = {
   full_name?: string | null;

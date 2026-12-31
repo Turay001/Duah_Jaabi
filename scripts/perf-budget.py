@@ -152,14 +152,24 @@ class ProxyHandler(BaseHTTPRequestHandler):
             if length > 0:
                 body_in = self.rfile.read(length)
             try:
-                with urllib.request.urlopen(req, data=body_in, timeout=30) as resp:
-                    body = resp.read()
-                    status = resp.status
-                    ctype = resp.headers.get("Content-Type", "text/html; charset=utf-8")
-                    headers = {"Content-Type": ctype, "Cache-Control": "no-cache"}
-                    for key in ("x-tss-serialized", "x-tss-raw", "set-cookie"):
-                        if resp.headers.get(key):
-                            headers[key] = resp.headers[key]
+                for attempt in range(100):
+                    try:
+                        with urllib.request.urlopen(req, data=body_in, timeout=30) as resp:
+                            body = resp.read()
+                            status = resp.status
+                            ctype = resp.headers.get("Content-Type", "text/html; charset=utf-8")
+                            headers = {"Content-Type": ctype, "Cache-Control": "no-cache"}
+                            for key in ("x-tss-serialized", "x-tss-raw", "set-cookie"):
+                                if resp.headers.get(key):
+                                    headers[key] = resp.headers[key]
+                            break
+                    except urllib.error.URLError as exc:
+                        reason = getattr(exc, "reason", exc)
+                        if not isinstance(reason, ConnectionRefusedError) or attempt == 99:
+                            raise
+                        time.sleep(0.1)
+                else:
+                    raise RuntimeError("Production SSR server stopped responding")
             except urllib.error.HTTPError as exc:
                 body = exc.read()
                 status = exc.code
