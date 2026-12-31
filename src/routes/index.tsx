@@ -23,12 +23,19 @@ export const Route = createFileRoute("/")({
   // Server-rendered member count: no TanStack Query or serverFn client proxy
   // on the initial Home shell; client-side navigations fetch it on demand.
   loader: async () => {
-    if (import.meta.env.SSR) {
-      const { publicMemberCount } = await import("@/lib/membership.server");
-      return { count: await publicMemberCount() };
+    try {
+      if (import.meta.env.SSR) {
+        const { publicMemberCount } = await import("@/lib/membership.server");
+        return { count: await publicMemberCount() };
+      }
+      const { getPublicGrowth } = await import("@/lib/membership.functions");
+      const result = (await getPublicGrowth()) as { count?: number | null } | undefined;
+      return {
+        count: typeof result?.count === "number" || result?.count === null ? result.count : null,
+      };
+    } catch {
+      return { count: null };
     }
-    const { getPublicGrowth } = await import("@/lib/membership.functions");
-    return { count: (await getPublicGrowth()).count };
   },
   component: Home,
 });
