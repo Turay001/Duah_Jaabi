@@ -62,9 +62,16 @@ function Register() {
           <ol className="wizard-steps">
             {REGISTRATION_STEPS.map((item) => {
               const n = item.step;
-              const isDone = submitted;
-              const isVisited = !submitted && n < current;
+              const isDone = submitted || (!submitted && n < current);
               const isCurrent = !submitted && n === current;
+              const isUpcoming = !submitted && n > current;
+              const status = submitted
+                ? "Completed"
+                : isDone
+                  ? "Completed"
+                  : isCurrent
+                    ? "Current"
+                    : "Upcoming";
               const inner = (
                 <>
                   <span className="wizard-step-num" aria-hidden="true">
@@ -72,21 +79,20 @@ function Register() {
                   </span>
                   <span className="wizard-step-text">
                     <span className="wizard-step-name">{t(item.title)}</span>
-                    <span className="wizard-step-tag">
-                      {isVisited ? t("Visited") : t(item.required ? "Required" : "Optional")}
-                    </span>
+                    <span className="wizard-step-tag">{t(status)}</span>
                   </span>
                 </>
               );
               return (
                 <li key={n}>
                   {submitted ? (
-                    <div className={`wizard-step done${isCurrent ? " current" : ""}`}>{inner}</div>
+                    <div className="wizard-step done">{inner}</div>
                   ) : (
                     <button
                       type="button"
-                      className={`wizard-step${isCurrent ? " current" : ""}${isDone ? " done" : ""}`}
+                      className={`wizard-step${isCurrent ? " current" : ""}${isDone ? " done" : ""}${isUpcoming ? " upcoming" : ""}`}
                       aria-current={isCurrent ? "step" : undefined}
+                      disabled={isUpcoming}
                       onClick={() => void navigate({ to: ".", search: { step: n } })}
                     >
                       {inner}
@@ -99,7 +105,8 @@ function Register() {
         </nav>
         <div className="register-topbar">
           <span className="step-label">
-            {t("STEP")} {displayStep} {t("OF")} {REGISTRATION_STEP_COUNT} - {t(currentMeta.title)}
+            {t("STEP")} {displayStep} {t("OF")} {REGISTRATION_STEP_COUNT} -{" "}
+            {t(currentMeta.description)}
           </span>
           <label className="register-locale">
             {t("Language")}
