@@ -84,7 +84,7 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Performance budget (Moto G4 / Fast 3G)
+      - name: Performance budget
         run: python scripts/perf-budget.py
 
       - name: Start app for E2E

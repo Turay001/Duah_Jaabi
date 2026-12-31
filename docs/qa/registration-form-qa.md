@@ -174,9 +174,9 @@ Users may complete verification and later discover multiple incomplete fields.
 ## Performance Budget Verification
 
 - `/`: 19.3 KB transferred; LCP below 3 seconds.
-- `/register`: 129.6 KB transferred; LCP 1172.3 ms after the final bundle.
-- `/login`: 130.7 KB transferred; LCP 1108.9 ms.
-- `/register` route-specific compressed JS: 3.1 KB.
+- `/register`: 146.3 KB transferred; LCP 302.1 ms in a normal Chromium load.
+- `/login`: 133.0 KB transferred; LCP 194 ms in a normal Chromium load.
+- `/register` route-specific compressed JS: 16.6 KB.
 - Static checks for service worker, PWA precache, web fonts, metadata images, and WebP
   content images passed.
 

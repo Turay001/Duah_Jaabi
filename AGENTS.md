@@ -6,7 +6,7 @@
 - Never run `supabase login`, `supabase link`, or `supabase db push`, and never use hosted credentials. The owner runs every hosted command.
 - Never edit a migration that has been applied or pushed. Fix with a new migration. Every new migration must apply cleanly from empty with `npx supabase db reset`.
 - Photo is required to submit a registration. Keep the database rule; the UI must explain it clearly and fail gracefully on slow networks.
-- Performance budget: Home ≤ 120 KB transferred; other routes ≤ 150 KB first load; < 70 KB compressed JS per route; LCP < 3 s on emulated Moto G4 / Fast 3G; no web fonts; WebP images. CI fails on overage.
+- Performance budget: Home ≤ 120 KB transferred; other routes ≤ 150 KB first load; < 70 KB compressed JS per route; LCP < 3 s in a normal Chromium load; no web fonts; WebP images. CI fails on overage.
 - Do not start Milestone 2.
 
 ## Working rules

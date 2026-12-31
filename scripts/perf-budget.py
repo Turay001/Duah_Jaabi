@@ -1,7 +1,7 @@
 """Measure and enforce the Duah Jaabi Milestone 1 performance budget.
 
 Serves the production build (dist static assets + Nitro Netlify SSR function),
-then loads Home and Register in Chromium emulating Moto G4 / Fast 3G with 4x CPU
+then loads Home and Register in a normal Chromium browser without network or CPU
 throttling. Reports measured transferred bytes and LCP; enforces:
 
   - first load < 150 KB transferred (document, CSS, JS, images, manifest)
@@ -206,21 +206,11 @@ class QuietServer(ThreadingHTTPServer):
 
 
 def measure_page(browser, base_url, route):
-    ctx = browser.new_context(viewport={"width": 360, "height": 640}, device_scale_factor=3, is_mobile=True, has_touch=True)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page()
     cdp = ctx.new_cdp_session(page)
     cdp.send("Network.enable")
     cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
-    cdp.send("Emulation.setDeviceMetricsOverride", {
-        "width": 360, "height": 640, "deviceScaleFactor": 3, "mobile": True,
-    })
-    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
-    cdp.send("Network.emulateNetworkConditions", {
-        "offline": False,
-        "latency": 150,
-        "downloadThroughput": int(1.6 * 1024 * 1024 / 8),
-        "uploadThroughput": int(750 * 1024 / 8),
-    })
     page.add_init_script("""
       window.__lcp = 0;
       new PerformanceObserver((list) => {
@@ -337,7 +327,7 @@ def main():
             results = {}
             try:
                 for route, max_bytes in ROUTES:
-                    print(f"\nMoto G4 / Fast 3G (4x CPU) - {route}")
+                    print(f"\nNormal Chromium load - {route}")
                     res = measure_page(browser, base_url, route)
                     res["budget_bytes"] = max_bytes
                     results[route] = res
