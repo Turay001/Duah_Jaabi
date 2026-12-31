@@ -1,6 +1,6 @@
 """Measure and enforce the Duah Jaabi Milestone 1 performance budget.
 
-Serves the production build (.output/public static assets + .output/server SSR),
+Serves the production build (dist static assets + Nitro Netlify SSR function),
 then loads Home and Register in Chromium emulating Moto G4 / Fast 3G with 4x CPU
 throttling. Reports measured transferred bytes and LCP; enforces:
 
@@ -29,8 +29,10 @@ from socketserver import ThreadingMixIn
 from playwright.sync_api import sync_playwright
 
 ROOT = os.getcwd()
-PUBLIC = os.path.join(ROOT, ".output", "public")
-SERVER_ENTRY = os.path.join(ROOT, ".output", "server", "index.mjs")
+PUBLIC = os.path.join(ROOT, "dist")
+SERVER_ENTRY = os.path.join(
+    ROOT, ".netlify", "functions-internal", "server", "server.mjs"
+)
 MAX_FIRST_LOAD = 150 * 1024
 MAX_HOME_FIRST_LOAD = 120 * 1024
 MAX_LCP_MS = 3000
@@ -292,7 +294,7 @@ def main():
     env["PORT"] = str(nitro_port)
     env["HOST"] = "127.0.0.1"
     nitro = subprocess.Popen(
-        [bun_executable(), ".output/server/index.mjs"],
+        [bun_executable(), "scripts/serve-netlify-function.mjs"],
         cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
     proxy = QuietServer(("127.0.0.1", 0), ProxyHandler)
@@ -370,7 +372,7 @@ def main():
         for route, res in results.items():
             print(f"  {route}: {res['transferred_bytes'] / 1024:.1f} KB transferred, "
                   f"LCP {res['lcp_ms']} ms, {res['route_specific_js_bytes'] / 1024:.1f} KB route JS")
-        with open(os.path.join(ROOT, ".output", "perf-results.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(ROOT, ".netlify", "perf-results.json"), "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2)
     finally:
         proxy.shutdown()
