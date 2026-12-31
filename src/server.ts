@@ -1,22 +1,19 @@
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
-import { renderErrorPage } from "./lib/error-page";
+import { renderErrorPage, renderSetupPage } from "./lib/error-page";
 import { assertStartupHealth } from "./lib/bot-check";
 
 // Fail closed at startup: production (or REQUIRE_BOT_CHECK=1) without
 // TURNSTILE_SECRET_KEY must never serve registration/login.
-const startupHealthFailure = (() => {
+const startupHealthy = (() => {
   try {
     assertStartupHealth();
-    return null;
+    return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Startup health check failed.";
     console.error("[startup]", message);
-    return new Response(message, {
-      status: 503,
-      headers: { "content-type": "text/plain; charset=utf-8" },
-    });
+    return false;
   }
 })();
 
@@ -66,7 +63,13 @@ function isH3SwallowedErrorBody(body: string): boolean {
 // twice and renders garbled.
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    if (startupHealthFailure) return startupHealthFailure;
+    // A Response body can only be read once, so build a new one for each request.
+    if (!startupHealthy) {
+      return new Response(renderSetupPage(), {
+        status: 503,
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
     try {
       const handler = await getServerEntry();
       const response = await normalizeCatastrophicSsrResponse(

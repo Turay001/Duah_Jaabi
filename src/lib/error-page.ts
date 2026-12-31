@@ -28,3 +28,28 @@ export function renderErrorPage(): string {
   </body>
 </html>`;
 }
+
+/** Placeholder shown while required server configuration is missing. */
+export function renderSetupPage(): string {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Duah Jaabi: setup not finished</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <style>
+      body { font: 15px/1.5 system-ui, -apple-system, sans-serif; background: #fafafa; color: #111; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+      main { max-width: 28rem; padding: 2rem; text-align: center; }
+      h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
+      p { color: #4b5563; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>This site isn't ready yet</h1>
+      <p>Duah Jaabi is still being set up. Please check back soon.</p>
+    </main>
+  </body>
+</html>`;
+}

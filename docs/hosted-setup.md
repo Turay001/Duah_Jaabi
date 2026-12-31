@@ -99,6 +99,14 @@ npm run deploy
 
 (Use your normal Cloudflare/Wrangler flow; confirm preview before production.)
 
+### Netlify
+
+Builds on Netlify (`NETLIFY=true`) use Nitro's Netlify preset and publish `dist`; all other builds
+target Cloudflare. Set the same server-only secrets and public build vars listed above in the
+Netlify project's environment variables, then redeploy: `VITE_*` values are read at build time.
+Without `TURNSTILE_SECRET_KEY` the site is designed to answer every page with
+a 503 "This site isn't ready yet" placeholder; the missing setting is named in the function log.
+
 ## 6) Backup / recovery warnings
 
 - Back up `CARD_SIGNING_KEY` and `MEMBER_ENCRYPTION_KEY` in a secure password manager/vault.
