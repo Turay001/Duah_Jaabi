@@ -18,7 +18,12 @@ import {
   type CoreFields,
   multiValue,
 } from "@/lib/paper-form-core";
-import { emptyRegistration, isMinor, phonePattern } from "@/lib/registration-core";
+import {
+  chapterForCountry,
+  emptyRegistration,
+  isMinor,
+  phonePattern,
+} from "@/lib/registration-core";
 import {
   getChapters,
   getDraft,
@@ -49,6 +54,25 @@ type ChapterInfo = {
   international?: boolean;
   branch_code?: string;
 };
+
+export const SIERRA_LEONE_DISTRICT_FALLBACK: ChapterInfo[] = [
+  { id: "BOM", name: "Bombali", region: "Northern Province", branch_code: "BOM" },
+  { id: "FAL", name: "Falaba", region: "Northern Province", branch_code: "FAL" },
+  { id: "KOI", name: "Koinadugu", region: "Northern Province", branch_code: "KOI" },
+  { id: "TON", name: "Tonkolili", region: "Northern Province", branch_code: "TON" },
+  { id: "KAM", name: "Kambia", region: "North West Province", branch_code: "KAM" },
+  { id: "KAR", name: "Karene", region: "North West Province", branch_code: "KAR" },
+  { id: "POL", name: "Port Loko", region: "North West Province", branch_code: "POL" },
+  { id: "BO", name: "Bo", region: "Southern Province", branch_code: "BO" },
+  { id: "BON", name: "Bonthe", region: "Southern Province", branch_code: "BON" },
+  { id: "MOY", name: "Moyamba", region: "Southern Province", branch_code: "MOY" },
+  { id: "PUJ", name: "Pujehun", region: "Southern Province", branch_code: "PUJ" },
+  { id: "KAI", name: "Kailahun", region: "Eastern Province", branch_code: "KAI" },
+  { id: "KEN", name: "Kenema", region: "Eastern Province", branch_code: "KEN" },
+  { id: "KON", name: "Kono", region: "Eastern Province", branch_code: "KON" },
+  { id: "WAR", name: "Western Area Rural", region: "Western Area", branch_code: "WAR" },
+  { id: "WAU", name: "Western Area Urban", region: "Western Area", branch_code: "WAU" },
+];
 
 const STORAGE_KEY = "duah-jaabi-three-step-draft";
 
@@ -100,6 +124,8 @@ export function ThreeStepRegisterForm({
   const districtChapters = chapters.filter(
     (chapter) => !chapter.international && chapter.branch_code !== "INT",
   );
+  const districtOptions =
+    districtChapters.length > 0 ? districtChapters : SIERRA_LEONE_DISTRICT_FALLBACK;
   const internationalChapter = chapters.find(
     (chapter) => chapter.international || chapter.branch_code === "INT",
   );
@@ -173,7 +199,13 @@ export function ThreeStepRegisterForm({
   }, [signedIn, pendingAction]);
 
   const setCore = (patch: Partial<CoreFields>) => {
-    setDetails((current) => ({ ...current, ...patch }));
+    setDetails((current) => {
+      const next = { ...current, ...patch };
+      if (patch.country_of_residence !== undefined) {
+        next.chapter_id = chapterForCountry(patch.country_of_residence, chapters);
+      }
+      return next;
+    });
   };
   const setOpt = (patch: Partial<OptionalFields>) => {
     setOptional((current) => ({ ...current, ...patch }));
@@ -617,7 +649,7 @@ export function ThreeStepRegisterForm({
               label="District / Chapter"
               required
               value={details.chapter_id}
-              options={districtChapters.map((chapter) => ({
+              options={districtOptions.map((chapter) => ({
                 value: chapter.id,
                 label: chapter.name,
               }))}
