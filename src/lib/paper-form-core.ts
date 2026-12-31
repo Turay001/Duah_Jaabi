@@ -76,6 +76,7 @@ export type OptionalFields = {
   prior_fula_org: string;
   prior_fula_org_name: string;
   heard_via: string;
+  heard_via_other: string;
   serve_areas: string;
   serve_areas_other: string;
   languages: string;
@@ -119,6 +120,7 @@ export const emptyOptional: OptionalFields = {
   prior_fula_org: "",
   prior_fula_org_name: "",
   heard_via: "",
+  heard_via_other: "",
   serve_areas: "",
   serve_areas_other: "",
   languages: "",
@@ -341,7 +343,8 @@ export function completedSections(
   const filled = (v: string) => v.trim().length > 0;
   const done: Record<SectionId, boolean> = {
     A: filled(core.full_name) && filled(core.sex) && filled(optional.other_names),
-    B: filled(core.country_of_residence) && filled(core.chapter_id) && filled(optional.address_line),
+    B:
+      filled(core.country_of_residence) && filled(core.chapter_id) && filled(optional.address_line),
     C: filled(optional.occupation),
     D: filled(optional.father_name) || filled(optional.mother_name),
     E: filled(optional.next_of_kin_name),

@@ -4,7 +4,7 @@ import { pageHead } from "@/lib/config";
 export const Route = createFileRoute("/register")({
   validateSearch: (s: Record<string, unknown>): { step?: number } => {
     const raw = typeof s["step"] === "string" ? Number(s["step"]) : s["step"];
-    if (typeof raw === "number" && Number.isInteger(raw) && raw >= 1 && raw <= 6) {
+    if (typeof raw === "number" && Number.isInteger(raw) && raw >= 1 && raw <= 3) {
       return { step: raw };
     }
     // Invalid/out-of-range step values fall back to step 1 (keeps SSR/client consistent).

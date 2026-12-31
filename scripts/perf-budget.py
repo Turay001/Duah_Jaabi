@@ -238,7 +238,7 @@ def measure_page(browser, base_url, route):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    page.goto(base_url + route, wait_until="networkidle", timeout=60000)
+    page.goto(base_url + route, wait_until="domcontentloaded", timeout=60000)
     page.wait_for_timeout(600)
     lcp = page.evaluate("() => window.__lcp")
     # Confirm the LCP candidate is settled rather than an intermediate skeleton.

@@ -13,7 +13,9 @@ import { REGISTRATION_STEPS, REGISTRATION_STEP_COUNT } from "@/lib/registration-
 const fetchDraft = () => getDraft();
 
 const RegisterSteps = lazy(() =>
-  import("@/components/register-form").then((m) => ({ default: m.RegisterSteps })),
+  import("@/components/three-step-register-form").then((m) => ({
+    default: m.ThreeStepRegisterForm,
+  })),
 );
 export const Route = createLazyFileRoute("/register")({
   component: Register,

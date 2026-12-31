@@ -133,6 +133,14 @@ export function LateSectionContent({
         options={["Friend", "Family", "Social Media", "Community Leader", "Other"]}
         onChange={(v) => set({ heard_via: v })}
       />
+      {optional.heard_via === "Other" && (
+        <TextField
+          id="heard_via_other"
+          label="Other: How did you hear?"
+          value={optional.heard_via_other}
+          onChange={(v) => set({ heard_via_other: v })}
+        />
+      )}
       <p className="field-group-num">27.</p>
       <CheckboxGroup
         legend="Area you wish to serve in"
